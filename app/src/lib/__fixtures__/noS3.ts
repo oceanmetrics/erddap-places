@@ -13,7 +13,9 @@ export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 /** what names S3: the hosts, the bucket, the CLI's URL scheme and the CLI itself. */
 const S3_WHERE = /amazonaws\.com|oceanmetrics\.io-public|\bs3:\/\//i
 const S3_CLI   = /\baws\s+s3(api)?\b/                 // the command as typed, lower case: "the AWS S3 bucket" is prose
-export const S3_NAMES = { test: (line: string) => S3_WHERE.test(line) || S3_CLI.test(line) }
+// the CLI started as a child process, where no line reads `aws s3`: exec('aws', ['s3', 'cp', ...]) (precompute/src/publish.ts until 2026-12)
+const S3_SPAWN = /\b(?:exec|execFile|execFileSync|execSync|spawn|spawnSync)\w*\(\s*['"`]aws['"`\s]/
+export const S3_NAMES = { test: (line: string) => S3_WHERE.test(line) || S3_CLI.test(line) || S3_SPAWN.test(line) }
 /** the storage host, which only the one base file of each language may spell (STORAGE_OWNERS). */
 export const STORAGE_HOST = /storage\.oceanmetrics\.io/
 

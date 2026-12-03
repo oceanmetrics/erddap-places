@@ -22,9 +22,10 @@ describe('no executed code names S3', () => {
 
   it('the pattern knows every spelling, and not the R2 bucket or the storage host', () => {
     for (const s of ['https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/', 'https://oceanmetrics.io-public.s3.amazonaws.com/x',
-                     's3://some-bucket/key', 'aws s3 sync a b', 'aws  s3 cp a b', 'aws s3api list-objects-v2', 'OCEANMETRICS.IO-PUBLIC'])
+                     's3://some-bucket/key', 'aws s3 sync a b', 'aws  s3 cp a b', 'aws s3api list-objects-v2', 'OCEANMETRICS.IO-PUBLIC',
+                     "await exec('aws', cpArgs(f, prefix))", 'spawnSync("aws", ["s3", "cp"])', 'execFile(`aws`, args)'])
       expect(S3_NAMES.test(s), s).toBe(true)
-    for (const s of ['https://storage.oceanmetrics.io/gazetteer/', 'oceanmetrics-io-public-enam', 'draws3://x', 'laws s3', 'the AWS S3 bucket is retired'])
+    for (const s of ['https://storage.oceanmetrics.io/gazetteer/', 'oceanmetrics-io-public-enam', 'draws3://x', 'laws s3', 'the AWS S3 bucket is retired', "exec('awsome', [])", "await exec(p, publishArgs(f, prefix, really))"])
       expect(S3_NAMES.test(s), s).toBe(false)
   })
 
