@@ -31,7 +31,7 @@ stats/
 ```
 
 The object key keeps the place id verbatim, **colon and all** (`NMS:HIHWNMS.parquet`). A colon is a
-legal S3 key character and a legal URL path character (RFC 3986 `pchar`), and `aws s3 sync`, `curl`
+legal object key character and a legal URL path character (RFC 3986 `pchar`), and `rclone`, `curl`
 and DuckDB `httpfs` all round-trip it. STAC Item ids replace the colon with `-`
 (`dhw_5km_CRW_SST_NMS-HIHWNMS`) so an id is always safe as a file name and a URL fragment.
 
@@ -55,8 +55,9 @@ FROM read_parquet([
 GROUP BY place_id ORDER BY 2 DESC;
 ```
 
-The URL list comes from `collection.json` (one `rel: "item"` link per file) or, with bucket
-credentials, from a real glob: `read_parquet('s3://oceanmetrics.io-public/gazetteer/stats/dhw_5km/CRW_SST/*.parquet')`.
+The URL list comes from `collection.json` (one `rel: "item"` link per file) or from the storage host's JSON
+listing of one folder, without credentials: `https://storage.oceanmetrics.io/gazetteer/stats/dhw_5km/CRW_SST/?format=json`
+(`objects[].key`; one folder per request).
 
 ## Coverage
 

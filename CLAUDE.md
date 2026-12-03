@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Place-based statistics from ERDDAP gridded and tabular datasets, computed **in the browser** with
 DuckDB-WASM, for places from a gazetteer (NOAA sanctuaries `NMS:*`, MarineRegions `MRGID:*`,
 ProtectedSeas `PSGID:*`). No server of ours sits in the request path: only ERDDAP and static files on
-S3. Live at <https://oceanmetrics.io/erddap-places/>.
+the storage host (`https://storage.oceanmetrics.io`, Cloudflare R2; the AWS S3 bucket is retired and nothing reads it). Live at <https://oceanmetrics.io/erddap-places/>.
 
 Read before editing: `app/AGENTS.md` (hard rules for the app, plus the Then vs Now data contract),
 `app/README.md` (UI layout, URL grammar, size budget, and verified gotchas), `catalog/README.md`
@@ -145,9 +145,10 @@ These are verified regressions, each guarded by a test. Details are in `app/READ
   stay under 100k values (extractr's `n_max_vals_per_req`); `precompute/src/schedule.ts` runs one lane
   per ERDDAP server and rests a failing server (10 min to 2 h) while the others go on; a place is given up for the
   run only after 3 tries in a row that finish no chunk, so a backfill that keeps progressing retries until the cutoff; each finished item
-  is uploaded at once (`publish.ts`), and a run starts no new work after `PRECOMPUTE_HOURS` (21). A source host that does not answer (timeout, connection error, 5xx after the retries) skips its units with a warning (`stats/outage.json`, a step summary, an artifact) and the run still exits 0; only an error fails it (`precompute/README.md`, "Source host outages"). It runs `rashid check`, and syncs the gazetteer to
-  `s3://oceanmetrics.io-public/gazetteer/` using the host's AWS profile (the repo has no secrets).
-  The sync excludes `rasters/`, `climatology/` and `series/`, which are uploaded from the Mac mini.
+  is uploaded at once (`publish.ts`), and a run starts no new work after `PRECOMPUTE_HOURS` (21). A source host that does not answer (timeout, connection error, 5xx after the retries) skips its units with a warning (`stats/outage.json`, a step summary, an artifact) and the run still exits 0; only an error fails it (`precompute/README.md`, "Source host outages"). It runs `rashid check`, and publishes the gazetteer to
+  the bucket prefix `gazetteer/` through `oceanmetrics/platform` `scripts/om-publish.sh` (the one publisher: a dry run
+  unless `--really`, never a delete; the repo has no secrets and names no store).
+  The publish excludes `rasters/`, `climatology/` and `series/`, which are uploaded from the Mac mini.
 - `.github/workflows/obis-h3.yml`: the monthly obis-h3 release for the obis-hex app, also on `macmini`
   (since 2026-10-12). It runs obisindicators `data-raw/run_refresh_docker.sh` (Colima + Docker, data on
   `/Volumes/msens_big/_big/obis`), then swaps the h3t tile service on msens to the new store over ssh

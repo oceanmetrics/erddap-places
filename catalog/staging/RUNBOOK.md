@@ -3,6 +3,10 @@
 
 # RUNBOOK: integrate "Erin's layers" into the published gazetteer
 
+> **Historical (2026-12).** This runbook was executed once, when the bucket was AWS S3. That bucket is retired: the
+> `aws s3` and `portolan push` commands below must not be run. The same integration is `catalog/integrate_erin_layers.sh`,
+> whose upload goes through `oceanmetrics/platform` `scripts/om-publish.sh` (a dry run unless `--really`).
+
 Six staged collections in `catalog/staging/<slug>/` (built 2026-10-08, nothing integrated, committed or uploaded yet):
 
 | slug | features | places.parquet | places.pmtiles | licence |

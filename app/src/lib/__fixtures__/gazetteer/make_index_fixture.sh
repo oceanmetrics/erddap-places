@@ -4,7 +4,7 @@
 # (not selectable), a few polygons of other collections. needs the native duckdb CLI and the network.
 set -euo pipefail
 cd "$(dirname "$0")"
-U=https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/index/places_index.parquet
+U=https://storage.oceanmetrics.io/gazetteer/index/places_index.parquet
 duckdb -c "
 COPY (
   SELECT * FROM '$U' WHERE collection = 'places'

@@ -55,7 +55,7 @@ interface Job extends RunUnit { ds: Dataset; v: CubeVariable; place: Place; days
 
 /** a requested run's places: the manifest check, then each place's geometry through the app's loader. */
 async function requestedPlaces(opts: ReturnType<typeof parseArgs>, localPlaces: Place[]): Promise<Place[]> {
-  configureGazetteer()                         // the bucket, as the app does at start-up
+  configureGazetteer()                         // the storage host, as the app does at start-up
   const local = new Map(localPlaces.map((p) => [p.place_id, p]))
   return resolveRequest(opts, {
     fetchLayers: async () => {
@@ -139,7 +139,7 @@ async function main() {
   const deadline = t0 + opts.hours * 3_600_000
   const pub = publisher()
   console.log(`full record unless --days; no new work after ${opts.hours} h; ` +
-              `${pub.enabled ? `publishing each item to ${process.env.PRECOMPUTE_PUBLISH}` : 'not publishing (PRECOMPUTE_PUBLISH unset)'}`)
+              `${pub.enabled ? `${pub.really ? 'publishing' : 'DRY RUN of publishing (PRECOMPUTE_PUBLISH_REALLY=1 uploads)'} each item under ${process.env.PRECOMPUTE_PUBLISH} through om-publish.sh` : 'not publishing (PRECOMPUTE_PUBLISH unset)'}`)
 
   const report = await runUnits(todo, {
     deadline,

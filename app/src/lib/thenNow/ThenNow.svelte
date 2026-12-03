@@ -13,7 +13,7 @@
   import { decodePanes, encodePanes, fitPadding, initialPanes, paneUrlState, withExtras, type Lens, type Panes } from '../view'
   import { exceedanceLine, fmtMd, fmtYears, shortPlace, variableWords } from '../sentence'
   import { grabMap, viewPng } from '../png'
-  import { GAZETTEER_FALLBACK, loadPlaces, placeLobes, plainPlace, type Place } from '../gazetteer'
+  import { GAZETTEER_BASE, toStorageUrl, loadPlaces, placeLobes, plainPlace, type Place } from '../gazetteer'
   import { gridMask } from '../gridMask'
   import { engine } from '../engine'
   import { Runs, isAbort } from '../runToken'
@@ -51,9 +51,9 @@
   const viewHash = $derived.by(() => { const { show, hide } = encodePanes(paneUrlState(panes, PANES0, VW), 'then-now'); return withExtras(encodeThenNow({ ...s }), { show, hide }) })
   $effect(() => { const h = viewHash; if (typeof history !== 'undefined' && h !== location.hash) history.replaceState(null, '', location.pathname + location.search + h); chrome.hash = h })
 
-  // data root: the bucket URL itself, not the storage.oceanmetrics.io redirect, which would add a
-  // 302 round trip to every range request
-  const root = $derived(s.data || GAZETTEER_FALLBACK)
+  // data root: the storage host (range requests answer 206 with CORS on the first hop). a `data=` root of an old
+  // permalink that names the retired S3 bucket is already rebased by decodeThenNow()
+  const root = $derived(s.data || GAZETTEER_BASE)
   const reader = new CogReader()
   const runs = new Runs()
 
@@ -151,7 +151,7 @@
 
   // ── catalog + places ────────────────────────────────────────────────────────
   onMount(async () => {
-    const [cat, ps] = await Promise.allSettled([loadCatalog(root), loadSanctuaries(GAZETTEER_FALLBACK)])
+    const [cat, ps] = await Promise.allSettled([loadCatalog(root), loadSanctuaries(GAZETTEER_BASE)])
     if (ps.status === 'fulfilled') places = ps.value
     if (cat.status === 'fulfilled' && cat.value) catalog = cat.value
     else catNote = 'no rasters collection in the catalog yet: every sanctuary is listed and the files are probed'
@@ -174,7 +174,8 @@
     const cat = await (await fetch(`${r}catalog.json`)).json()
     const link = (cat.links ?? []).find((l: any) => l.rel === 'child' && /(^|\/)rasters(\/|$)/.test(String(l.href).replace(/\/collection\.json$/, '')))
     if (!link) return null
-    const href = new URL(String(link.href), new URL(`${r}catalog.json`, location.href)).href
+    // an href out of published JSON: an absolute one that still names the S3 bucket is read from the storage host
+    const href = toStorageUrl(new URL(String(link.href), new URL(`${r}catalog.json`, location.href)).href)
     return parseRasterCollection(await (await fetch(href)).json())
   }
 
@@ -206,7 +207,7 @@
       const links = placeItemLinks(col, s.dataset, s.variable, id)
       const base = new URL(`${root}rasters/collection.json`, location.href).href
       const t0 = performance.now()
-      p = mapLimit(links, 8, async (l) => (await fetch(new URL(l.href, base).href)).json())
+      p = mapLimit(links, 8, async (l) => (await fetch(toStorageUrl(new URL(l.href, base).href))).json())
         .then((items) => { const e = emptyYears(items); emptyNote = `${links.length} Items in ${Math.round(performance.now() - t0)} ms`; return e })
         .catch((e) => { console.warn('then-now: Items unreadable', e); return new Set<number>() })
       emptyCache.set(id, p)
@@ -632,7 +633,7 @@
   </div>
 
   <div class="stage" style:--map-bottom={timeFolded ? '52px' : `${stripH + 58}px`}>
-    <SwipeMap pmtilesUrl={`${GAZETTEER_FALLBACK}places/places.pmtiles`} placeId={s.place} {bounds} left={leftImg} right={rightImg}
+    <SwipeMap pmtilesUrl={`${GAZETTEER_BASE}places/places.pmtiles`} placeId={s.place} {bounds} left={leftImg} right={rightImg}
               single={s.anom} swipe={s.swipe} onswipe={(f) => { s.swipe = f }} onhover={(ll) => { hover = ll }}
               dark={theme.dark} padding={fitPadding(VW, START, 170)} onmaps={(a, b) => { mapA = a; mapB = b }}
               leftLabel={s.anom ? (nowB ? `Now − Then: ${fmtMd(nowB.md)} ${nowB.year} − ${thenText}` : '') : (thenB ? `Then ${thenText}` : '')}

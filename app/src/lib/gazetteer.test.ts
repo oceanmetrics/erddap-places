@@ -5,7 +5,7 @@ import { describe, expect, it, beforeAll } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GAZETTEER_BASE, GAZETTEER_FALLBACK, PLACES_ATTRIBUTION, gazetteerBase, gazetteerFetch, idGroups, loadPlaces, readParquetPlace, placeBbox, placeLobes, placesPmtilesUrl, unionBbox, type Place } from './gazetteer'
+import { GAZETTEER_BASE, STORAGE_ORIGIN, PLACES_ATTRIBUTION, toStorageUrl, gazetteerBase, gazetteerFetch, idGroups, loadPlaces, readParquetPlace, placeBbox, placeLobes, placesPmtilesUrl, unionBbox, type Place } from './gazetteer'
 import { PMTiles } from 'pmtiles'
 import { configureGazetteer, loadIndex, loadLayers, placeGeometry } from './gazetteer'
 
@@ -17,10 +17,7 @@ const BBOX_CASES = JSON.parse(fs.readFileSync(path.resolve(DIR, '../../../catalo
 
 const online = async () => {
   if (process.env.ERDDAP_OFFLINE) return false
-  for (const b of [GAZETTEER_BASE, GAZETTEER_FALLBACK]) {
-    try { if ((await fetch(b + 'catalog.json', { signal: AbortSignal.timeout(15_000) })).ok) return true } catch { /* next */ }
-  }
-  return false
+  try { return (await fetch(GAZETTEER_BASE + 'catalog.json', { signal: AbortSignal.timeout(15_000) })).ok } catch { return false }
 }
 
 describe('places.parquet (local copy)', () => {
@@ -90,6 +87,46 @@ describe('places.parquet (local copy)', () => {
   })
 })
 
+// regression (2026-12 S3 retirement): the AWS bucket is frozen, then deleted. every spelling the same object had
+// there is rebased to the storage host (same key), and nothing else is touched
+describe('toStorageUrl (the read-time rebase of URLs in published data and old permalinks)', () => {
+  const key = 'gazetteer/rasters/dhw_5km/CRW_SST/NMS:FKNMS/2024.tif'
+  it.each([
+    ['path-style, regional',    `https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/${key}`],
+    ['path-style, global',      `https://s3.amazonaws.com/oceanmetrics.io-public/${key}`],
+    ['path-style, dash region', `https://s3-us-east-1.amazonaws.com/oceanmetrics.io-public/${key}`],
+    ['virtual-host',            `https://oceanmetrics.io-public.s3.amazonaws.com/${key}`],
+    ['virtual-host, regional',  `https://oceanmetrics.io-public.s3.us-east-1.amazonaws.com/${key}`],
+    ['plain http',              `http://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/${key}`],
+    ['the CLI spelling',        `s3://oceanmetrics.io-public/${key}`],
+  ])('%s -> the storage host, same key', (_, url) => {
+    expect(toStorageUrl(url)).toBe(`https://storage.oceanmetrics.io/${key}`)
+  })
+  it('keeps a folder root (the Then vs Now data root) and its trailing slash', () => {
+    expect(toStorageUrl('https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/')).toBe(GAZETTEER_BASE)
+    expect(toStorageUrl('https://oceanmetrics.io-public.s3.amazonaws.com/gazetteer/')).toBe(GAZETTEER_BASE)
+  })
+  it.each([
+    '', './items/x.json', '/__then-now-fixture/', `${STORAGE_ORIGIN}/${key}`,
+    'https://example.org/s3.us-east-1.amazonaws.com/oceanmetrics.io-public/x',         // not the host
+    'https://s3.us-east-1.amazonaws.com/another-bucket/x',                             // not our bucket
+    'https://geo.vliz.be/geoserver/MarineRegions/wfs?request=GetFeature',
+  ])('leaves %j alone', (url) => { expect(toStorageUrl(url)).toBe(url) })
+})
+
+describe('gazetteerFetch', () => {
+  it('requests the storage base once and names the URL and status of a failure', async () => {
+    const urls: string[] = []
+    const real = globalThis.fetch
+    globalThis.fetch = (async (u: any) => { urls.push(String(u)); return new Response('', { status: urls.length === 1 ? 200 : 503, statusText: 'x' }) }) as any
+    try {
+      expect((await gazetteerFetch('/catalog.json')).ok).toBe(true)
+      await expect(gazetteerFetch('stats/collection.json')).rejects.toThrow(/gazetteer unreachable for stats\/collection\.json: .*: 503/)
+      expect(urls).toEqual([`${GAZETTEER_BASE}catalog.json`, `${GAZETTEER_BASE}stats/collection.json`])   // no second host
+    } finally { globalThis.fetch = real }
+  })
+})
+
 describe('published gazetteer', () => {
   it('fetches places.parquet over the network and decodes PMNM into 2 lobes', async () => {
     if (!(await online())) return
@@ -99,7 +136,7 @@ describe('published gazetteer', () => {
     expect(buf.byteLength).toBeGreaterThan(1e6)
     expect(places.length).toBe(18)
     expect(placeLobes(places.find((p) => p.place_id === 'NMS:PMNM')!)).toHaveLength(2)
-    expect([GAZETTEER_BASE, GAZETTEER_FALLBACK]).toContain(gazetteerBase())
+    expect(gazetteerBase()).toBe(GAZETTEER_BASE)
   }, 120_000)
 
   it('credits the places source with the attribution the published PMTiles carry', async () => {
@@ -108,12 +145,12 @@ describe('published gazetteer', () => {
     expect(meta.attribution).toBe(PLACES_ATTRIBUTION)
   }, 60_000)
 
-  it('reads the live manifest and index: every vector layer on the bucket host, more than 14,000 places', async () => {
+  it('reads the live manifest and index: every vector layer on the storage host, more than 14,000 places', async () => {
     if (!(await online())) return
-    configureGazetteer()                                  // the bucket, no fakes (an earlier test may have configured one)
+    configureGazetteer()                                  // the storage host, no fakes (an earlier test may have configured one)
     const layers = await loadLayers()
     expect(layers.length).toBeGreaterThanOrEqual(22)         // 42 on 2026-10-20, with the Marine Regions reference collections left out
-    expect(layers.every((l) => l.pmtiles === `${GAZETTEER_FALLBACK}${l.slug}/places.pmtiles`)).toBe(true)
+    expect(layers.every((l) => l.pmtiles === `${GAZETTEER_BASE}${l.slug}/places.pmtiles`)).toBe(true)
     const rows = await loadIndex()
     expect(rows.length).toBeGreaterThan(14_000)
     const have = new Set(rows.map((r) => r.collection))

@@ -6,12 +6,11 @@ import { compressors } from 'hyparquet-compressors'
 import { wkbToGeoJSON, polygonCoordinates } from './wkb'
 import { configure, getPlace, listLayers, loadIndex as clientIndex, type ClientConfig, type IndexPlace, type Layer } from '@oceanmetrics/places'
 import { fetchRetry, hostOf, type RetryOpts } from './fetchRetry'
+import { GAZETTEER_BASE } from './storage'
 import type { Feature, FeatureCollection, Geometry, Polygon } from 'geojson'
 
-/** primary base URL for the published catalog (trailing slash). */
-export const GAZETTEER_BASE = 'https://storage.oceanmetrics.io/gazetteer/'
-/** same objects, straight from the bucket: used when the storage host does not answer. */
-export const GAZETTEER_FALLBACK = 'https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/'
+// the storage base and the rebase of old S3 URLs live in ./storage.ts (the one place); re-exported for the callers here
+export { GAZETTEER_BASE, STORAGE_ORIGIN, toStorageUrl } from './storage'
 
 /** the tippecanoe layer inside places.pmtiles (`-l places`): place_id, name, gazetteer, area_km2. */
 export const PLACES_SOURCE_LAYER = 'places'
@@ -38,33 +37,23 @@ export function placesAttribution(placeIds: Iterable<string>): string {
   return PLACES_CREDITS.filter(([p]) => on.has(p)).map(([, c]) => c).join(' | ')
 }
 
-let activeBase: string | null = null
-/** the base URL that last answered (after `gazetteerFetch`), for display. */
-export const gazetteerBase = () => activeBase ?? GAZETTEER_BASE
+/** the base URL the catalog is read from, for display. */
+export const gazetteerBase = () => GAZETTEER_BASE
 /**
- * the vector tiles of the places, for the map: always straight from the bucket. the storage host
- * answers with a 302 that carries no `Access-Control-Allow-Origin`, and a browser rejects a
- * cross-origin redirect without it before following, so `pmtiles://` range requests through
- * `GAZETTEER_BASE` fail with status 0 from every origin but the host's own (verified 2026-10-08 with
- * `curl -I -H 'Origin: http://localhost:5179'`). the bucket answers 206 with CORS on the first hop,
- * and the tiles skip one redirect per range request. Then vs Now reads its COGs the same way.
+ * the vector tiles of the places, for the map: `pmtiles://` range requests against the storage host, which answers
+ * 206 with CORS itself (until 2026-12 it answered a 302 to S3 without CORS, and the tiles were read from the bucket
+ * host instead). Then vs Now reads its COGs the same way.
  */
-export const placesPmtilesUrl = () => `${GAZETTEER_FALLBACK}places/places.pmtiles`
+export const placesPmtilesUrl = () => `${GAZETTEER_BASE}places/places.pmtiles`
 
-/** fetch `path` under the gazetteer base, falling back to the bucket URL on any failure. */
+/** fetch `path` under the gazetteer base; an error names the URL and the status. */
 export async function gazetteerFetch(path: string, init?: RequestInit): Promise<Response> {
-  const bases = activeBase ? [activeBase, ...[GAZETTEER_BASE, GAZETTEER_FALLBACK].filter((b) => b !== activeBase)]
-                          : [GAZETTEER_BASE, GAZETTEER_FALLBACK]
-  let last: unknown
-  for (const base of bases) {
-    try {
-      const res = await fetch(base + path.replace(/^\//, ''), init)
-      if (!res.ok) { last = new Error(`${base}${path}: ${res.status} ${res.statusText}`); continue }
-      activeBase = base
-      return res
-    } catch (e) { last = e }
-  }
-  throw new Error(`gazetteer unreachable for ${path}: ${last instanceof Error ? last.message : String(last)}`)
+  const url = GAZETTEER_BASE + path.replace(/^\//, '')
+  let res: Response
+  try { res = await fetch(url, init) }
+  catch (e) { throw new Error(`gazetteer unreachable for ${path}: ${e instanceof Error ? e.message : String(e)}`) }
+  if (!res.ok) throw new Error(`gazetteer unreachable for ${path}: ${url}: ${res.status} ${res.statusText}`)
+  return res
 }
 
 // ── places ────────────────────────────────────────────────────────────────────
@@ -294,8 +283,7 @@ export function placeBbox(place: Place): [number, number, number, number] {
 
 // ── the whole gazetteer: manifest, index, a place on demand ───────────────────
 //
-// three published files, all read from the bucket host (never the storage host: its 302 costs one
-// redirect per range request):
+// three published files, all read from the storage host (GAZETTEER_BASE):
 //   layers.json                      the manifest, 22 collections (title, paint, credit, citation, licence)
 //   index/places_index.parquet       one row per place of every collection (1.1 MB, no geometry)
 //   <collection>/places.parquet      the geometry (WKB), read for ONE place with a row-group filtered range read
@@ -310,17 +298,19 @@ export const isPolygonal = (geomType: string | null | undefined) => !!geomType &
 export interface PlaceKey { collection: string; place_id: string }
 export const placeKey = (r: PlaceKey) => `${r.collection}\u0001${r.place_id}`
 
-/** the PMTiles of a collection on the bucket host, whatever host the manifest names. */
-export const bucketPmtiles = (slug: string) => `${GAZETTEER_FALLBACK}${slug}/places.pmtiles`
+/** the PMTiles of a collection on the storage host, whatever host the manifest names. */
+export const bucketPmtiles = (slug: string) => `${GAZETTEER_BASE}${slug}/places.pmtiles`
 /**
- * the manifest's place layers, each `pmtiles` rewritten to the bucket prefix (the manifest names the storage host).
+ * the manifest's place layers, each `pmtiles` rebuilt from its slug under GAZETTEER_BASE: the read-time rebase of the
+ * manifest. a row of an older manifest that names the retired S3 bucket (path-style or virtual-host), or a preview
+ * host, still draws from the storage host; nothing in a manifest can send the map to another host.
  * reference rasters (places client 0.3.0 `kind: 'raster'`: tiles only, no pmtiles, parquet or places) are left out:
  * nothing here can be masked by them.
  */
 export const rewriteLayers = (layers: Layer[]): Layer[] =>
   layers.filter((l) => (l as { kind?: string }).kind !== 'raster').map((l) => ({ ...l, pmtiles: bucketPmtiles(l.slug) }))
 /** the collection's geometry file */
-export const collectionParquet = (slug: string) => `${GAZETTEER_FALLBACK}${slug}/places.parquet`
+export const collectionParquet = (slug: string) => `${GAZETTEER_BASE}${slug}/places.parquet`
 
 // ── reference collections (Marine Regions): geometry from the publisher, one feature per selection ──
 //
@@ -394,18 +384,18 @@ export async function meteredFetch(input: RequestInfo | URL, init?: RequestInit)
 }
 
 /**
- * Point the client at the bucket (and, for tests, at other URLs or a fake fetch). Clears every cache:
+ * Point the client at the storage host (and, for tests, at other URLs or a fake fetch). Clears every cache:
  * the manifest, the index, the open Parquet handles and the loaded places.
  */
 export function configureGazetteer(next: Partial<ClientConfig> = {}) {
   innerFetch = next.fetch ?? null
   parquetOf = next.parquetUrl ?? collectionParquet
   placeCache.clear(); totals.clear(); layersMemo = null; referenceMemo = null
-  configure({ base: GAZETTEER_FALLBACK, layersUrl: undefined, indexUrl: undefined, indexColumns: INDEX_COLUMNS, ...next, parquetUrl: parquetOf, fetch: meteredFetch })
+  configure({ base: GAZETTEER_BASE, layersUrl: undefined, indexUrl: undefined, indexColumns: INDEX_COLUMNS, ...next, parquetUrl: parquetOf, fetch: meteredFetch })
 }
 
 let layersMemo: { src: Layer[]; out: Layer[] } | null = null
-/** the layers manifest's place layers (no rasters), each `pmtiles` on the bucket host, in manifest order (cached). */
+/** the layers manifest's place layers (no rasters), each `pmtiles` on the storage host, in manifest order (cached). */
 export async function loadLayers(): Promise<Layer[]> {
   const src = await listLayers()
   if (layersMemo?.src !== src) layersMemo = { src, out: rewriteLayers(src) }

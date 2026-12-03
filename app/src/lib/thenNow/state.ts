@@ -7,6 +7,8 @@
 // `then` is a published climatology baseline (`1985-2005`, `2003-2012`) or any custom `y0-y1`
 // range (averaged in the browser); `now` is `latest` (the newest year in the archive) or a year.
 
+import { toStorageUrl } from '../storage'
+
 export const MODE = 'then-now'
 /** the hash key that names the lens (`mode` before 2026-10, still read) */
 export const LENS_KEY = 'lens'
@@ -90,6 +92,7 @@ export function decodeThenNow(hash: string, defaults: ThenNowState = DEFAULTS): 
     swipe   : get('swipe') !== undefined && Number.isFinite(sw) ? Math.min(1, Math.max(0, sw)) : defaults.swipe,
     anom    : get('anom') !== undefined ? get('anom') === '1' || get('anom') === 'true' : defaults.anom,
     pal     : pal === 'viridis' || pal === 'spectral' ? pal : defaults.pal,
-    data    : get('data') ?? defaults.data,
+    // a root written before the 2026-12 S3 retirement names the bucket: the same folder on the storage host
+    data    : toStorageUrl(get('data') ?? defaults.data),
   }
 }

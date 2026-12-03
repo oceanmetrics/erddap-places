@@ -29,8 +29,8 @@ import { CACHE, CHUNKS, GAZETTEER, PLACES, STATS } from './paths'
 import { DAYS, MAX_CHUNK_DAYS, MAX_REQUEST_VALUES, CONCURRENCY, SLEEP_MS } from './targets'
 
 // ── file naming ───────────────────────────────────────────────────────────────
-// place ids carry a colon (NMS:HIHWNMS). a colon is legal in an S3 key and in a URL path segment
-// (RFC 3986 pchar), and both `aws s3 sync` and DuckDB's httpfs read it back fine, so the colon is
+// place ids carry a colon (NMS:HIHWNMS). a colon is legal in an object key and in a URL path segment
+// (RFC 3986 pchar), and both the publisher (rclone) and DuckDB's httpfs read it back fine, so the colon is
 // kept verbatim in the object key. flip COLON_IN_KEYS to false to fall back to `_` everywhere.
 export const COLON_IN_KEYS = true
 export const fileSafe = (placeId: string) => (COLON_IN_KEYS ? placeId : placeId.replace(/:/g, '_'))

@@ -72,6 +72,20 @@ describe('then-now URL state', () => {
     expect(decodeThenNow('#mode=then-now&place=NMS:CINMS&md=01-15').place).toBe('NMS:CINMS')
     expect(parseRange('1985-2005')).toEqual([1985, 2005])
   })
+  // regression (2026-12 S3 retirement): a permalink written while the data root was the bucket URL still opens, from
+  // the storage host, and the hash it writes back no longer names S3
+  it('rebases a data root that names the retired S3 bucket (path-style or virtual-host) to the storage host', () => {
+    const want = 'https://storage.oceanmetrics.io/gazetteer/'
+    const old = decodeThenNow('#lens=then-now&place=NMS:CINMS&data=' + encodeURIComponent('https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/'))
+    expect(old.data).toBe(want)
+    expect(decodeThenNow('#lens=then-now&data=https://oceanmetrics.io-public.s3.amazonaws.com/gazetteer/').data).toBe(want)
+    expect(encodeThenNow(old)).not.toMatch(/amazonaws/)
+    expect(rasterUrl(old.data, 'dhw_5km', 'CRW_SST', 'NMS:CINMS', 2024)).toBe(`${want}rasters/dhw_5km/CRW_SST/NMS%3ACINMS/2024.tif`)
+    // any other root is kept as written: the dev fixture, another host
+    expect(decodeThenNow('#lens=then-now&data=/__then-now-fixture/').data).toBe('/__then-now-fixture/')
+    expect(decodeThenNow('#lens=then-now&data=https://example.org/g/').data).toBe('https://example.org/g/')
+    expect(decodeThenNow('#lens=then-now').data).toBe('')
+  })
 })
 
 describe('day of year <-> band', () => {

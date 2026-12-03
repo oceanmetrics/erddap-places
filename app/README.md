@@ -101,6 +101,16 @@ Data sources row and *Cite this data* carry the collection's own credit, citatio
 precomputed places keep their fast path. `gridMask()` also got faster for polygons with tens of thousands
 of vertices (below).
 
+**app 0.3.13** (2026-12-03): nothing reads the AWS S3 bucket. It is frozen, then deleted; every object is on R2 behind
+`https://storage.oceanmetrics.io`, which answers range requests with 206 and CORS on the first hop. `src/lib/storage.ts`
+is the one file that names the storage host (`GAZETTEER_BASE`, imported by the app and the precompute); the gazetteer,
+the precomputed statistics, the Then vs Now files and the help texts read it, and there is no fallback host. A URL read
+out of published data or an old permalink (`data=`) that still names the bucket is moved to the storage host
+(`toStorageUrl()`), never requested. The precompute lists the published Items with the Worker's JSON folder listing
+(`precompute/src/published.ts`) and publishes through `oceanmetrics/platform` `scripts/om-publish.sh`, as do
+`catalog/publish_places.sh`, `catalog/integrate_erin_layers.sh` (both a dry run unless `--really`) and `stats.yml`.
+`src/lib/noS3.test.ts` (and the precompute's) fails when executed code names the S3 host, the bucket or its CLI.
+
 **app 0.3.12** (2026-10-22): the places client is the npm package, not a copy. `src/lib/places/` (the vendored
 places client 0.2.0 and its four local patches, 667 lines) is gone; the app depends on `@oceanmetrics/places` ^0.5.2,
 which absorbed the patches: `loadIndex()` exported, the index downloaded with one GET, `search()`'s `geomType` filter
@@ -254,8 +264,9 @@ items it is given and has no hook for a query, so it cannot sit on that many row
 
 ### Data from the gazetteer (app 0.3.0)
 
-Everything is read from the **bucket host** (`https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/`),
-never `storage.oceanmetrics.io`: its 302 costs a redirect per range request. `configureGazetteer()` points
+Everything is read from the **storage host** (`https://storage.oceanmetrics.io/gazetteer/`, a Worker over R2 that answers range requests
+with 206 and CORS on the first hop). The AWS S3 bucket is retired: nothing requests it, and a URL read out of published
+data or an old permalink that still names it is moved to the storage host (`toStorageUrl()`, `src/lib/storage.ts`). `configureGazetteer()` points
 the places client (`@oceanmetrics/places` from npm, since app 0.3.12; before that a vendored copy in `src/lib/places/`) there, sets
 its `indexColumns` to the app's `INDEX_COLUMNS`, and wraps its `fetch` (`meteredFetch()`).
 
@@ -628,10 +639,8 @@ Offline then-now: `npm run dev`, then `http://localhost:5179/#lens=then-now&plac
   (`src/lib/catalog.ts`): `cube:variables` fills the variable picker, `erddap:cors`/`erddap:formats`
   choose the format rung, `erddap:lat_descending` orients the latitude constraint, and a Kelvin unit
   becomes a `- 273.15` in the SQL (`valueExpr`).
-- The gazetteer base URL is one constant in `src/lib/gazetteer.ts`
-  (`https://storage.oceanmetrics.io/gazetteer/`), with the bucket URL
-  (`https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/`) as the fallback on any
-  fetch failure.
+- The gazetteer base URL is one constant, `GAZETTEER_BASE` in `src/lib/storage.ts`
+  (`https://storage.oceanmetrics.io/gazetteer/`); there is no fallback host.
 - SQL template loading/rendering lives in `src/lib/sql.ts`, separate from `engine.ts`, so the
   templates can be rendered and run in plain Node against the native `duckdb` CLI (`sql.test.ts`).
 - ERDDAP wants each constraint's `[` `]` percent-encoded and nothing else, and it rejects an

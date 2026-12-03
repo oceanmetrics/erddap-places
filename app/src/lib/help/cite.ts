@@ -1,10 +1,11 @@
 // "Cite this data" (④ Share, and About): one citation per dataset in view, then the gazetteer the
 // place came from, then this app with the view's link. Plain text, so it can be copied and tested.
 import { citation } from '../sentence'
+import { GAZETTEER_BASE } from '../storage'
 
 export const APP_REPO = 'https://github.com/oceanmetrics/erddap-places'
 export const APP_URL = 'https://oceanmetrics.io/erddap-places/'
-export const GAZETTEER_URL = 'https://storage.oceanmetrics.io/gazetteer/'
+export const GAZETTEER_URL = GAZETTEER_BASE
 
 /** what a dataset needs to be cited (a catalog Dataset has all of it) */
 export interface CiteDataset { collection: any; title: string; baseUrl: string; datasetId: string; protocol?: string }

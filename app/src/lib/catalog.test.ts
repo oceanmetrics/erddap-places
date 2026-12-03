@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isCategorical, linkMismatch, lobeLonSpan, loadDatasets, resolveDataset, statsTemplate, toDataset, toDatasetLon, valueExpr, valueLabel, type CubeVariable } from './catalog'
+import { GAZETTEER_BASE } from './gazetteer'
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 const collection = (id: string) =>
@@ -12,7 +13,7 @@ const collection = (id: string) =>
 
 const online = async () => {
   if (process.env.ERDDAP_OFFLINE) return false
-  try { return (await fetch('https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/catalog.json', { signal: AbortSignal.timeout(15_000) })).ok }
+  try { return (await fetch(`${GAZETTEER_BASE}catalog.json`, { signal: AbortSignal.timeout(15_000) })).ok }
   catch { return false }
 }
 

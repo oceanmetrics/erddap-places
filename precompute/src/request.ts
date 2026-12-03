@@ -9,7 +9,7 @@
 //                 (oceanmetrics/indicators "Request an indicator"), hence the strict patterns and the
 //                 checks before any geometry is fetched.
 import { ALL_TARGETS, DAYS, RUN_HOURS, placesFor, type Target } from './targets'
-import { GAZETTEER_FALLBACK, isPolygonal, PLACES_COLLECTION } from '../../app/src/lib/gazetteer'
+import { GAZETTEER_BASE, isPolygonal, PLACES_COLLECTION } from '../../app/src/lib/gazetteer'
 
 /** a collection slug, as the bucket names its directories. */
 export const SLUG_RE     = /^[a-z0-9_]+$/
@@ -17,7 +17,7 @@ export const SLUG_RE     = /^[a-z0-9_]+$/
 export const PLACE_ID_RE = /^[A-Za-z][A-Za-z0-9_]*:[A-Za-z0-9_.\-]+$/
 
 /** the manifest that says which collections carry geometry. */
-export const LAYERS_URL = `${GAZETTEER_FALLBACK}index/layers.json`
+export const LAYERS_URL = `${GAZETTEER_BASE}index/layers.json`
 
 export interface Args {
   datasets : string[]

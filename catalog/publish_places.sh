@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # publish the places collection: build -> copy -> portolan add -> version bump -> check -> upload
 #
-# usage: catalog/publish_places.sh <new_version> [-m "release note"] [--no-build] [--no-upload] [--upload-only]
+# usage: catalog/publish_places.sh <new_version> [-m "release note"] [--no-build] [--no-upload] [--upload-only] [--really]
 #   e.g. catalog/publish_places.sh 1.2.0 -m "tile metadata + attribution"
 #   --upload-only: steps 1-4 were already done and committed (places/versions.json already at <new_version>,
-#   as after a --no-upload dry run); run only the check and the upload
+#   as after a --no-upload run); run only the check and the upload
+#   --really: upload. WITHOUT it the upload step is a DRY RUN: the publisher lists what it would send and writes nothing
 #
 # - build:  Rscript catalog/build_places.R   (reuses catalog/cache/; --no-build skips it)
 # - copy:   catalog/places/places.{parquet,pmtiles} -> catalog/gazetteer/places/
 # - add:    portolan add places/             (adds the bbox covering metadata, refreshes STAC)
 # - bump:   portolan version bump places <new_version>
 # - check:  rashid check (a failure stops the script before anything is uploaded)
-# - upload: portolan push ... --collection places, then the places entry of the published root versions.json
-#           (overwrites places/ in place; never deletes other objects in the bucket)
+# - upload: catalog/gazetteer/places/ to gazetteer/places/ through the one publisher of the bucket (oceanmetrics/platform
+#           scripts/om-publish.sh, found by catalog/storage.sh; the stores OM_STORE names), then the places link of the
+#           published root catalog.json and the places entry of the published root versions.json, both read from the
+#           storage host (overwrites places/ in place; never deletes anything in the bucket)
+#           until 2026-12 this was `portolan push` and the AWS CLI, straight to the AWS bucket that is now retired
 #
 # edit CHANGELOG-style notes in gazetteer/places/README.md ("Changes") before running, since
 # portolan checksums the README.
@@ -24,21 +28,27 @@ note="places rebuilt"
 do_build=1
 do_upload=1
 upload_only=0
+mode="--dry-run"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -m)          note="$2"; shift 2 ;;
     --no-build)  do_build=0; shift ;;
     --no-upload) do_upload=0; shift ;;
     --upload-only) upload_only=1; shift ;;
+    --really)    mode="--really"; shift ;;
+    --dry-run)   mode="--dry-run"; shift ;;
     *)           version="$1"; shift ;;
   esac
 done
-[[ -n "$version" ]] || { echo "usage: $0 <new_version> [-m note] [--no-build] [--no-upload] [--upload-only]" >&2; exit 1; }
+[[ -n "$version" ]] || { echo "usage: $0 <new_version> [-m note] [--no-build] [--no-upload] [--upload-only] [--really]" >&2; exit 1; }
 
 dir_catalog="$(cd "$(dirname "$0")" && pwd)"
 dir_repo="$(dirname "$dir_catalog")"
-dir_gaz="$dir_catalog/gazetteer"
-s3_dest="s3://oceanmetrics.io-public/gazetteer"
+# GAZETTEER_DIR: another copy of the catalog (the tests run the upload step against a fixture)
+dir_gaz="${GAZETTEER_DIR:-$dir_catalog/gazetteer}"
+# where the gazetteer is read (GAZETTEER_URL) and the publisher (om_publish_bin, publish_collection, publish_root_file)
+# shellcheck source=catalog/storage.sh
+source "$dir_catalog/storage.sh"
 
 if [[ $upload_only -eq 0 ]]; then
 # 1. build ----
@@ -120,14 +130,15 @@ fi   # upload_only skips steps 1-4
 #    for other collections) ----
 rashid check "$dir_gaz" --data-scope local
 
-# 6. upload ----
+# 6. upload: a dry run unless --really ----
 if [[ $do_upload -eq 1 ]]; then
-  # push also uploads the local root catalog.json, which lists only this repo's collections (it dropped the 15
-  # oceanmetrics/places children on 2026-10-16): keep the published one, adding a places link if it lacks one
-  pub_cat="$(mktemp)"
-  aws s3 cp "$s3_dest/catalog.json" "$pub_cat" --only-show-errors
-  portolan push "$s3_dest" --collection places --catalog "$dir_gaz"
-  python3 - "$pub_cat" "$dir_gaz/catalog.json" <<'PYEOF'
+  om_publish_bin
+  pub="$(mktemp -d)"
+  # the local root catalog.json lists only this repo's collections (it dropped the 15 oceanmetrics/places children on
+  # 2026-10-16) and is never uploaded: the published one is kept, adding a places link if it lacks one
+  storage_get catalog.json "$pub/catalog.json"
+  publish_collection "$mode" "$dir_gaz" places
+  python3 - "$pub/catalog.json" "$dir_gaz/catalog.json" <<'PYEOF'
 import json, sys
 pub, mine = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
 have = {l.get("href") for l in pub["links"]}
@@ -137,13 +148,11 @@ with open(sys.argv[1], "w") as f:
     json.dump(pub, f, indent=2, ensure_ascii=False)
     f.write("\n")
 PYEOF
-  aws s3 cp "$pub_cat" "$s3_dest/catalog.json" --content-type application/json
-  rm -f "$pub_cat"
-  # push does not upload the root versions.json summary. the bucket has a second publisher (oceanmetrics/places), so
-  # the local root file is stale for its collections: update only the places entry of the published one
-  pub_root="$(mktemp)"
-  aws s3 cp "$s3_dest/versions.json" "$pub_root" --only-show-errors
-  python3 - "$pub_root" "$dir_gaz/versions.json" <<'PYEOF'
+  publish_root_file "$mode" "$pub/catalog.json" catalog.json
+  # the bucket has a second publisher of the root versions.json summary (oceanmetrics/places), so the local root file
+  # is stale for its collections: update only the places entry of the published one
+  storage_get versions.json "$pub/versions.json"
+  python3 - "$pub/versions.json" "$dir_gaz/versions.json" <<'PYEOF'
 import json, sys
 pub, mine = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
 pub["collections"]["places"] = mine["collections"]["places"]
@@ -152,7 +161,11 @@ with open(sys.argv[1], "w") as f:
     json.dump(pub, f, indent=2)
     f.write("\n")
 PYEOF
-  aws s3 cp "$pub_root" "$s3_dest/versions.json" --content-type application/json
-  rm -f "$pub_root"
-  echo "published: https://storage.oceanmetrics.io/gazetteer/places/collection.json"
+  publish_root_file "$mode" "$pub/versions.json" versions.json
+  rm -rf "$pub"
+  if [[ "$mode" == "--really" ]]; then
+    echo "published: $GAZETTEER_URL/places/collection.json"
+  else
+    echo "dry run: nothing was uploaded (run again with --upload-only --really to publish $GAZETTEER_URL/places/)"
+  fi
 fi

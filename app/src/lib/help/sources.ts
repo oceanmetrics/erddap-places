@@ -3,7 +3,7 @@
 // the places, the Then vs Now rasters, the basemaps and the software. Built from the STAC collections
 // the app already loads, so a dataset added to the catalog gets its row without touching this file.
 import { citation, datasetDoi, datasetLicence, producer } from '../sentence'
-import { gazetteerCitation, placeLayerCitation, type CiteDataset, type PlaceLayer } from './cite'
+import { GAZETTEER_URL, gazetteerCitation, placeLayerCitation, type CiteDataset, type PlaceLayer } from './cite'
 
 export interface Source {
   name    : string
@@ -51,7 +51,7 @@ export function datasetSources(datasets: (CiteDataset & { status?: string; colle
 export function placeLayerSource(l: PlaceLayer | null | undefined): Source[] {
   if (!l || l.slug === 'places') return []
   return [{
-    name: l.title, href: `https://storage.oceanmetrics.io/gazetteer/${l.slug}/collection.json`,
+    name: l.title, href: `${GAZETTEER_URL}${l.slug}/collection.json`,
     role: `The place on screen is from this gazetteer collection${l.n ? ` (${l.n.toLocaleString('en-US')} places)` : ''}: ` +
       (l.raster?.feature_url
         ? "its publisher asked that the boundaries are not republished, so this one boundary was requested from the publisher's own web feature service when you selected it (one feature, nothing stored)."
@@ -65,7 +65,7 @@ export function placeLayerSource(l: PlaceLayer | null | undefined): Source[] {
 export function fixedSources(year: string): Source[] {
   return [
     {
-      name: 'Ocean Metrics gazetteer', href: 'https://storage.oceanmetrics.io/gazetteer/catalog.json',
+      name: 'Ocean Metrics gazetteer', href: `${GAZETTEER_URL}catalog.json`,
       role: 'The places: 22 collections (NOAA sanctuaries, marine monuments and estuarine reserves, MarineRegions.org and ProtectedSeas areas, the MPA Inventory, BOEM leases and planning areas, and more), as GeoParquet and PMTiles with a STAC catalog, a layers.json manifest and a place index.',
       citation: gazetteerCitation(year), licence: 'CC-BY-4.0', licenceHref: 'https://creativecommons.org/licenses/by/4.0/',
     },
@@ -86,7 +86,7 @@ export function fixedSources(year: string): Source[] {
       provider: 'ProtectedSeas', licence: "ProtectedSeas' terms of use (https://protectedseas.net)",
     },
     {
-      name: 'Then vs Now rasters', href: 'https://storage.oceanmetrics.io/gazetteer/rasters/collection.json',
+      name: 'Then vs Now rasters', href: `${GAZETTEER_URL}rasters/collection.json`,
       role: 'NOAA Coral Reef Watch CoralTemp SST (5 km, daily, 1985 onward), cut to each sanctuary as yearly 366-band COGs with day-of-year climatologies (1985–2005, 2003–2012).',
       provider: 'NOAA Coral Reef Watch; processed by Ocean Metrics after the NOAA ONMS climate dashboard', licence: 'CC-BY-4.0',
       licenceHref: 'https://creativecommons.org/licenses/by/4.0/',

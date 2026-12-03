@@ -1,13 +1,18 @@
 // the polite side of the precompute, offline: which chunks a run fetches (planChunks), how the units are
-// scheduled per server (schedule), and what a per-item upload runs (publish cpArgs).
+// scheduled per server (schedule), and what a per-item upload runs (publish publishArgs, through om-publish.sh).
 import { describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import { planChunks } from './stats'
 import { schedule, hostOf, type Unit } from './schedule'
-import { cpArgs, isOurs, publisher, syncExcludes, ENGINE_FILES, NOT_OURS } from './publish'
+import { bucketPrefix, isOurs, omPublish, publishArgs, publisher, syncExcludes, ENGINE_FILES, NOT_OURS } from './publish'
 import { ENGINE_SERIES } from './targets'
 import { readFileSync } from 'node:fs'
 import { GAZETTEER } from './paths'
+
+/** a stand-in path for om-publish.sh: the tests never run it (exec is a fake). */
+const BIN = '/fake/platform/scripts/om-publish.sh'
+/** the bucket key om-publish would write for publishArgs(): `<prefix folder>/<file name>` (the last two arguments). */
+const keyIn = (a: string[]) => `${a[a.length - 1]}/${a[a.length - 2].split('/').pop()}`
 
 const win = { start: '2026-01-01', end: '2026-04-17' }
 
@@ -142,16 +147,48 @@ describe('schedule', () => {
 })
 
 describe('publish', () => {
-  it('uploads a file to the same key under the prefix, colon and all, with its content type', () => {
+  // 2026-12 (S3 retirement): a file is handed to the one publisher of the bucket (om-publish.sh <file> <prefix>), which
+  // keeps the file's name, takes the content type from the extension, and is a dry run unless --really
+  it('hands a file to om-publish with the folder of its key under the prefix, colon and all; a dry run by default', () => {
     const f = join(GAZETTEER, 'places', 'NMS:FKNMS.parquet')
-    expect(cpArgs(f, 's3://oceanmetrics.io-public/gazetteer/')).toEqual([
-      's3', 'cp', f, 's3://oceanmetrics.io-public/gazetteer/places/NMS:FKNMS.parquet',
-      '--only-show-errors', '--content-type', 'application/vnd.apache.parquet'])
+    expect(publishArgs(f, 'gazetteer/')).toEqual(['--dry-run', f, 'gazetteer/places'])
+    expect(publishArgs(f, 'gazetteer', true)).toEqual(['--really', f, 'gazetteer/places'])
+    const deep = join(GAZETTEER, 'stats', 'a_series', 'x', 'NMS:CINMS.provenance.json')
+    expect(publishArgs(deep, '/gazetteer', true)).toEqual(['--really', deep, 'gazetteer/stats/a_series/x'])
+    expect(publishArgs(join(GAZETTEER, 'AGENTS.md'), 'gazetteer')).toEqual(['--dry-run', join(GAZETTEER, 'AGENTS.md'), 'gazetteer'])
+    // nothing of a store's CLI is left in the arguments
+    expect(publishArgs(f, 'gazetteer', true).join(' ')).not.toMatch(/s3|aws|--delete|--content-type/)
+  })
+  it('refuses a URL as the prefix (the setting was the S3 URL until 2026-12) and an empty one', () => {
+    for (const bad of ['s3://oceanmetrics.io-public/gazetteer', 'https://storage.oceanmetrics.io/gazetteer', 'r2:bucket/gazetteer'])
+      expect(() => bucketPrefix(bad), bad).toThrow(/a bucket prefix such as "gazetteer", not a URL/)
+    expect(() => bucketPrefix('/')).toThrow(/the bucket root is not a prefix/)
+    expect(bucketPrefix('/gazetteer/')).toBe('gazetteer')
+    // a publisher that cannot work says so before any item is computed
+    expect(() => publisher('s3://oceanmetrics.io-public/gazetteer', async () => {}, () => {}, { bin: BIN })).toThrow(/not a URL/)
+  })
+  it('finds the publisher: OM_PUBLISH, else a platform checkout beside the repo or under ~/Github; a missing one stops', () => {
+    expect(omPublish({ OM_PUBLISH: '/x/om-publish.sh' }, () => true)).toBe('/x/om-publish.sh')
+    expect(() => omPublish({ OM_PUBLISH: '/x/om-publish.sh' }, () => false)).toThrow(/om-publish\.sh not found \(\/x\/om-publish\.sh\): set OM_PUBLISH/)
+    const beside = omPublish({}, (p) => p.endsWith(join('platform', 'scripts', 'om-publish.sh')))
+    expect(beside).toBe(join(GAZETTEER, '..', '..', '..', 'platform', 'scripts', 'om-publish.sh'))
+    expect(() => omPublish({}, () => false)).toThrow(/set OM_PUBLISH to oceanmetrics\/platform scripts\/om-publish\.sh/)
+  })
+  it('is a dry run unless told to upload: --really only with the option (PRECOMPUTE_PUBLISH_REALLY=1 in the workflow)', async () => {
+    const calls: string[][] = []
+    const exec = async (cmd: string, a: string[]) => { calls.push([cmd, ...a]) }
+    const f = join(GAZETTEER, 'erddap', 'x', 'collection.json')
+    const dry = publisher('gazetteer', exec, () => {}, { bin: BIN })
+    await dry.publish([f])
+    const wet = publisher('gazetteer', exec, () => {}, { bin: BIN, really: true })
+    await wet.publish([f])
+    expect(calls).toEqual([[BIN, '--dry-run', f, 'gazetteer/erddap/x'], [BIN, '--really', f, 'gazetteer/erddap/x']])
+    expect([dry.really, wet.really]).toEqual([false, true])
   })
   it('uploads in order, one at a time, and counts a failure without throwing', async () => {
     const calls: string[] = []
-    const exec = async (_: string, a: string[]) => { calls.push(a[3].split('/').pop()!); if (a[3].endsWith('bad.json')) throw new Error('AccessDenied') }
-    const p = publisher('s3://b/gazetteer', exec, () => {})
+    const exec = async (_: string, a: string[]) => { calls.push(a[1].split('/').pop()!); if (a[1].endsWith('bad.json')) throw new Error('AccessDenied') }
+    const p = publisher('gazetteer', exec, () => {}, { bin: BIN, really: true })
     const at = (f: string) => join(GAZETTEER, 'erddap', 'x', f)
     void p.publish([at('x.parquet'), at('bad.json')])
     void p.publish([at('collection.json')])
@@ -161,7 +198,7 @@ describe('publish', () => {
   })
   // 2026-10-24 (ledger week 1, week 6): a series the one engine owns (targets.ts ENGINE_SERIES: dhw_5km CRW_SST and
   // CRW_BAA so far; oceanmetrics/indicators requests.yml) is never written from here, neither its files nor its STAC
-  // Items under stats/items/ (the daily job fetches the published Items from S3 and its sync would put them back:
+  // Items under stats/items/ (the daily job fetches the published Items and its publish would put them back:
   // regression, the engine's dhw_5km Items); the other stats series are still this repo's until the engine takes them
   it('NOT_OURS is every engine series\' directory and Item prefix', () => {
     // week 1: dhw_5km; week 6, series by series (oceanmetrics/indicators scripts/parity_units.tsv)
@@ -179,21 +216,21 @@ describe('publish', () => {
   it('never uploads stats/collection.json or its thumbnail, the engine\'s since 2026-10-24', async () => {
     expect(ENGINE_FILES).toEqual(['stats/collection.json', 'stats/stats.thumb.png'])
     const calls: string[] = []
-    const p = publisher('s3://b/gazetteer', async (_: string, a: string[]) => { calls.push(a[3]) }, () => {})
+    const p = publisher('gazetteer', async (_: string, a: string[]) => { calls.push(keyIn(a)) }, () => {}, { bin: BIN, really: true })
     const st = (f: string) => join(GAZETTEER, 'stats', f)
     void p.publish([st('stats.thumb.png'), st('collection.json'), join(GAZETTEER, 'erddap', 'x', 'collection.json')])
     await p.done()
-    expect(calls).toEqual(['s3://b/gazetteer/erddap/x/collection.json'])
+    expect(calls).toEqual(['gazetteer/erddap/x/collection.json'])
     expect(p.stats).toEqual({ files: 1, failures: 0, skipped: 2 })
     expect(isOurs('stats/collection.json')).toBe(false)
     expect(isOurs('stats/stats.thumb.png')).toBe(false)
-    expect(() => cpArgs(st('collection.json'), 's3://b/gazetteer')).toThrow(/the engine's/)
+    expect(() => publishArgs(st('collection.json'), 'gazetteer')).toThrow(/the engine's/)
     expect(syncExcludes()).toContain('collection.json*')
   })
   it('never uploads an engine series\' file or Item and still uploads another stats key', async () => {
     const calls: string[] = []
     const logs: string[] = []
-    const p = publisher('s3://b/gazetteer', async (_: string, a: string[]) => { calls.push(a[3]) }, (s) => logs.push(s))
+    const p = publisher('gazetteer', async (_: string, a: string[]) => { calls.push(keyIn(a)) }, (s) => logs.push(s), { bin: BIN, really: true })
     const st = (f: string) => join(GAZETTEER, 'stats', f)
     void p.publish([st('dhw_5km/CRW_SST/NMS:CINMS.parquet'), st('dhw_5km/CRW_BAA/NMS:CINMS.provenance.json'),
                     st('items/dhw_5km_CRW_SST_NMS-CINMS.json'), st('items/dhw_5km_CRW_BAA_NMS-PMNM.json'),
@@ -203,18 +240,18 @@ describe('publish', () => {
                     st('items/a_series_x_NMS-CINMS.json'), st('collection.json')])
     void p.publish([join(GAZETTEER, 'erddap', 'dhw_5km', 'collection.json')])
     await p.done()
-    expect(calls).toEqual(['s3://b/gazetteer/stats/a_series/x/NMS:CINMS.parquet',
-                           's3://b/gazetteer/stats/b_series/y/NMS:CINMS.parquet',
-                           's3://b/gazetteer/stats/items/a_series_x_NMS-CINMS.json',
-                           's3://b/gazetteer/erddap/dhw_5km/collection.json'])
+    expect(calls).toEqual(['gazetteer/stats/a_series/x/NMS:CINMS.parquet',
+                           'gazetteer/stats/b_series/y/NMS:CINMS.parquet',
+                           'gazetteer/stats/items/a_series_x_NMS-CINMS.json',
+                           'gazetteer/erddap/dhw_5km/collection.json'])
     expect(calls.some((c) => c.includes('dhw_5km_') || c.includes('/stats/dhw_5km/'))).toBe(false)
     expect(calls.some((c) => c.includes('IMERG'))).toBe(false)
     expect(p.stats).toEqual({ files: 4, failures: 0, skipped: 7 })
     expect(logs).toHaveLength(1)
     expect(logs[0]).toMatch(/^not uploading 7 file\(s\) of the engine's series \(dhw_5km\/CRW_SST, dhw_5km\/CRW_BAA, IMERG_monthly_global_precip\/precipitation/)
-    expect(() => cpArgs(st('dhw_5km/CRW_SST/x.parquet'), 's3://b/gazetteer')).toThrow(/the engine's/)
-    expect(() => cpArgs(st('items/dhw_5km_CRW_BAA_NMS-CINMS.json'), 's3://b/gazetteer')).toThrow(/the engine's/)
-    expect(cpArgs(st('a_series/x/x.parquet'), 's3://b/gazetteer')[3]).toBe('s3://b/gazetteer/stats/a_series/x/x.parquet')
+    expect(() => publishArgs(st('dhw_5km/CRW_SST/x.parquet'), 'gazetteer')).toThrow(/the engine's/)
+    expect(() => publishArgs(st('items/dhw_5km_CRW_BAA_NMS-CINMS.json'), 'gazetteer')).toThrow(/the engine's/)
+    expect(keyIn(publishArgs(st('a_series/x/x.parquet'), 'gazetteer'))).toBe('gazetteer/stats/a_series/x/x.parquet')
     expect(isOurs('stats/dhw_5km/CRW_BAA/x.parquet')).toBe(false)
     expect(isOurs('stats/dhw_5km/CRW_BAA')).toBe(false)
     expect(isOurs('stats/items/dhw_5km_CRW_SST_NMS-CINMS.json')).toBe(false)
@@ -226,35 +263,44 @@ describe('publish', () => {
     expect(isOurs('stats/a_series/x/x.parquet')).toBe(true)
     expect(isOurs('places/places.parquet')).toBe(true)
   })
-  it('stats.yml writes nothing of an engine series: its stats sync excludes syncExcludes() and never deletes', () => {
+  // 2026-12 (S3 retirement): the workflow reads what is published through the storage host and writes only through
+  // the one publisher (om-publish.sh): no store CLI, no S3 URL, never a delete, the engine's series excluded
+  it('stats.yml publishes only through om-publish: never a store CLI or a delete, and nothing of an engine series', () => {
     const wf = readFileSync(join(__dirname, '..', '..', '.github', 'workflows', 'stats.yml'), 'utf8')
-    // every aws s3 command, its continuation lines joined; comments dropped
-    const cmds = wf.replace(/\\\n\s*/g, ' ').split('\n').map((l) => l.replace(/^\s*#.*$/, '').trim())
-      .filter((l) => /\baws s3 /.test(l))
-    expect(cmds.length).toBeGreaterThan(0)
-    let statsSyncs = 0
+    // the run lines, continuation lines joined, comments dropped
+    const lines = wf.replace(/\\\n\s*/g, ' ').split('\n').map((l) => l.replace(/^\s*#.*$/, '').trim()).filter(Boolean)
+    expect(lines.filter((l) => /\baws\b|\bs3:\/\/|amazonaws|\brclone\s+(copy|sync|delete|purge|move)\b|--delete\b|\bportolan push\b/.test(l))).toEqual([])
+    const cmds = lines.filter((l) => l.startsWith('"$OM_PUBLISH" '))
+    expect(cmds).toHaveLength(2)
+    let statsPublishes = 0
     for (const c of cmds) {
-      // the positional arguments after `aws s3 <verb>`: options and their values dropped
-      const rest = c.split(/\baws s3 /)[1].replace(/--(exclude|include|content-type) \S+/g, '')
-        .split(/\s+/).filter((a) => a && !a.startsWith('-') && a !== '$SYNC_DRY_RUN' && a !== '"${excl[@]}"')
-      const [verb, , dest] = rest
-      expect(['sync', 'cp'], c).toContain(verb)              // never rm or mv
-      const to = (dest ?? '').replace(/^["']|["']$/g, '')
-      if (to.startsWith('s3://')) expect(to, c).not.toMatch(/\/gazetteer\/stats\/(dhw_5km|items\/dhw_5km_)/)
-      // a sync of the whole gazetteer/stats/ prefix must exclude every engine series (the patterns from ci.ts) and
-      // never delete
-      if (/\/gazetteer\/stats\/?$/.test(to)) {
-        statsSyncs++
+      expect(c, c).toMatch(/^"\$OM_PUBLISH" "\$PUBLISH_MODE" /)          // a dry run or --really, set once for the step
+      // the positional arguments: options and their values dropped
+      const [src, dest] = c.replace(/^"\$OM_PUBLISH" "\$PUBLISH_MODE"/, '').replace(/--(exclude|include|last|type|as) \S+/g, '')
+        .split(/\s+/).filter((a) => a && a !== '"${excl[@]}"').map((a) => a.replace(/^["']|["']$/g, ''))
+      expect(dest, c).toMatch(/^gazetteer\//)
+      expect(dest, c).not.toMatch(/^gazetteer\/stats\/(dhw_5km|items)/)
+      // the publish of the whole gazetteer/stats prefix must exclude every engine series (the patterns from ci.ts)
+      if (dest === 'gazetteer/stats') {
+        statsPublishes++
+        expect(src).toBe('catalog/gazetteer/stats')
         expect(c, c).toContain('"${excl[@]}"')
-        expect(c, c).not.toContain('--delete')
+        expect(c, c).toContain("--exclude 'outage.json'")
       }
     }
-    expect(statsSyncs).toBe(1)
+    expect(statsPublishes).toBe(1)
     expect(wf).toContain("done < <(cd precompute && npx tsx src/ci.ts sync-excludes)")
     expect(wf).toContain('excl+=(--exclude "$p")')
-    // the per-collection loop skips stats/, so its --delete never reaches gazetteer/stats/
+    // the per-collection loop skips stats/ (and the Then vs Now folders built on the mini)
     expect(wf).toMatch(/case "\$name" in stats\|rasters\|climatology\|series\) continue ;; esac/)
     expect(wf).toContain('2026-10-24')
+    // --really only when the dispatch is not a sync_dry_run; the per-item publisher gets the bucket prefix, not a URL
+    expect(wf).toContain("PUBLISH_MODE: ${{ inputs.sync_dry_run && '--dry-run' || '--really' }}")
+    expect(wf).toContain("PRECOMPUTE_PUBLISH: ${{ (github.event_name == 'schedule' || inputs.publish) && 'gazetteer' || '' }}")
+    expect(wf).toContain("PRECOMPUTE_PUBLISH_REALLY: ${{ (github.event_name == 'schedule' || inputs.publish) && '1' || '' }}")
+    // the published Items come through the storage host's listing (ci.ts fetch-items), and the workflow stays off
+    expect(wf).toContain('npx tsx src/ci.ts fetch-items')
+    expect(wf).not.toMatch(/^\s*schedule:/m)
   })
   it('does nothing without a prefix', async () => {
     const p = publisher('', async () => { throw new Error('should not run') }, () => {})

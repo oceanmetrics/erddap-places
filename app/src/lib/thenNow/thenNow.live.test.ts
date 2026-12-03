@@ -1,11 +1,12 @@
-// the then-now reads against the published FKNMS cube on S3: a regression for the cost of a view
+// the then-now reads against the published FKNMS cube on the storage host: a regression for the cost of a view
 // (the header is ~147 kB on disk but geotiff only reads the tags it needs) and for the values.
-// skipped offline (ERDDAP_OFFLINE=1, or S3 unreachable), like the other live tests.
+// skipped offline (ERDDAP_OFFLINE=1, or the storage host unreachable), like the other live tests.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { CogReader } from './cog'
 import { climUrl, rasterUrl } from './data'
+import { GAZETTEER_BASE } from '../gazetteer'
 
-const ROOT = 'https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/'
+const ROOT = GAZETTEER_BASE
 let online = false
 beforeAll(async () => {
   if (process.env.ERDDAP_OFFLINE) return

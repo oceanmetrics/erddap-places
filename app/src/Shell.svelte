@@ -17,7 +17,7 @@
   import { OWNS_ARROWS, shortcutFor, SHORTCUTS } from './lib/help/keys'
   import { datasetSources, fixedSources, placeLayerSource, type Source } from './lib/help/sources'
   import type { PlaceLayer } from './lib/help/cite'
-  import { APP_REPO } from './lib/help/cite'
+  import { APP_REPO, GAZETTEER_URL } from './lib/help/cite'
   import type { TourStop } from './lib/help/tour'
   import type { LensApi, LensUi } from './lib/help/lensApi'
   import type { FeedbackKind } from './lib/feedback/issue'
@@ -255,7 +255,7 @@
            server; DuckDB-WASM runs the SQL here. Then vs Now reads cloud-optimised GeoTIFFs one band at a time.
            No server of ours is in the request path, and every view is a link.</p>
         <p><b>What it reads.</b> The places and the dataset descriptions from the
-           <a href="https://storage.oceanmetrics.io/gazetteer/catalog.json" target="_blank" rel="noopener">Ocean Metrics gazetteer</a>
+           <a href={`${GAZETTEER_URL}catalog.json`} target="_blank" rel="noopener">Ocean Metrics gazetteer</a>
            (STAC, GeoParquet, PMTiles); the data from {servers.length ? servers.length : 'the'} ERDDAP server{servers.length === 1 ? '' : 's'}{servers.length ? ':' : ''}
            {#each servers as s, i (s)}<span class="pane-mono">{s}</span>{i < servers.length - 1 ? ', ' : '.'}{/each}
            See <button type="button" class="linkish" onclick={() => showModal('sources')}>data sources and attribution</button>.</p>

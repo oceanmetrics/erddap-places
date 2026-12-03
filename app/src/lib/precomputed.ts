@@ -11,7 +11,7 @@
 //     are on screen before the WASM engine has even finished starting
 import { parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
-import { GAZETTEER_BASE, GAZETTEER_FALLBACK } from './gazetteer'
+import { GAZETTEER_BASE, toStorageUrl } from './gazetteer'
 
 export type Row = Record<string, any>
 export type StatsKind = 'continuous' | 'categorical'
@@ -22,11 +22,10 @@ export const precomputedPath = (datasetId: string, variable: string, placeId: st
   `stats/${encodeURIComponent(datasetId)}/${encodeURIComponent(variable)}/${encodeURIComponent(placeId).replace(/%3A/gi, ':')}.${ext}`
 
 /**
- * the published file for a target, straight from the bucket (trailing-slash `base`): the storage host
- * only 302s to it, and that redirect carries no CORS header, so the bucket URL is the one that is
- * safe from every origin (and saves a hop). fetchStats() retries the storage host if the bucket fails.
+ * the published file for a target on the storage host (trailing-slash `base`, default GAZETTEER_BASE): it answers
+ * with CORS on the first hop, so the URL is safe from every origin.
  */
-export const precomputedUrl = (datasetId: string, variable: string, placeId: string, base = GAZETTEER_FALLBACK) =>
+export const precomputedUrl = (datasetId: string, variable: string, placeId: string, base = GAZETTEER_BASE) =>
   base + precomputedPath(datasetId, variable, placeId)
 
 /** the sibling provenance JSON of a stats Parquet URL. */
@@ -57,7 +56,7 @@ let indexPromise: Promise<Set<string>> | null = null
  * The set of precomputed Item ids, fetched once per page load and cached (a failure caches an empty
  * set: no retries, no noise, the live run is unaffected). `fetchFn` is for tests.
  */
-export function precomputedIndex(fetchFn: (path: string) => Promise<Response> = (p) => fetchStats(GAZETTEER_FALLBACK + p)): Promise<Set<string>> {
+export function precomputedIndex(fetchFn: (path: string) => Promise<Response> = (p) => fetchStats(GAZETTEER_BASE + p)): Promise<Set<string>> {
   indexPromise ??= fetchFn('stats/collection.json')
     .then((r) => r.json())
     .then(parseStatsCollection)
@@ -165,15 +164,15 @@ export async function readPrecomputed(buf: ArrayBuffer, kind: StatsKind, win?: W
            bytes: buf.byteLength }
 }
 
-/** fetch `url`; if it is under the bucket and fails, retry the same path on the storage host. */
+/**
+ * fetch a stats file. a URL that still names the retired S3 bucket (an old permalink, an older provenance or Item
+ * href) is rebased to the storage host first (toStorageUrl): the bucket itself is never requested.
+ */
 async function fetchStats(url: string, init?: RequestInit): Promise<Response> {
-  const attempts = url.startsWith(GAZETTEER_FALLBACK) ? [url, GAZETTEER_BASE + url.slice(GAZETTEER_FALLBACK.length)] : [url]
-  let last: unknown
-  for (const u of attempts) {
-    try { const res = await fetch(u, init); if (res.ok) return res; last = new Error(`${u}: ${res.status}`) }
-    catch (e) { if ((e as any)?.name === 'AbortError') throw e; last = e }
-  }
-  throw last
+  const u = toStorageUrl(url)
+  const res = await fetch(u, init)
+  if (!res.ok) throw new Error(`${u}: ${res.status}`)
+  return res
 }
 
 /**

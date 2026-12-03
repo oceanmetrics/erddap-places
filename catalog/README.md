@@ -65,11 +65,11 @@ at a time. The request workflow of [oceanmetrics/indicators](https://github.com/
 
 ```bash
 cd precompute
-PRECOMPUTE_PUBLISH=s3://oceanmetrics.io-public/gazetteer \
+PRECOMPUTE_PUBLISH=gazetteer PRECOMPUTE_PUBLISH_REALLY=1 \
   npx tsx src/precompute.ts --gazetteer noaa_nerrs --place NERRS:WEL --dataset dhw_5km [--variable CRW_SST] [--days 30]
 ```
 
-The places are read from `https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/<slug>/places.parquet`
+The places are read from `https://storage.oceanmetrics.io/gazetteer/<slug>/places.parquet`
 with the app's own loader (`placeGeometry()`), and the request names them, so a target's own `places`
 rule (`all`, `nms`, a list) is not applied. Each `--place` is one id of that collection; `--dataset` is
 required. Without `--gazetteer` nothing changes. The run is **refused** (exit code 2, a one-line reason,
@@ -80,7 +80,7 @@ no geometry fetched) when:
 - no `--place` or no `--dataset` is given, the dataset is not in `TARGETS`, or a `--variable` is not one
   of that dataset's targets (`--variable` needs exactly one `--dataset`);
 - the slug is not a `kind: "vector"` polygon layer in
-  `https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/index/layers.json`: reference
+  `https://storage.oceanmetrics.io/gazetteer/index/layers.json`: reference
   collections (`mr_*`) publish no geometry and are never fetched as geometry, and point or line layers
   cannot mask a grid;
 - a `--place` id is not in the collection;
@@ -92,10 +92,10 @@ The window is the target's own (the full record unless `--days`), incremental pe
 run. A requested run writes the Parquet, the provenance JSON and the Item (`properties.gazetteer:collection`
 names the collection), and **not** `collection.json`, the thumbnail or the catalog link: those describe
 the daily run's places, and a collection rebuilt from a checkout would drop the Items already
-published. Set `PRECOMPUTE_PUBLISH` to upload each finished file at once (`aws s3 cp`, the host's AWS
-profile, never `--delete`); the Item is then at
+published. Set `PRECOMPUTE_PUBLISH` (the bucket prefix) to publish each finished file at once through
+`oceanmetrics/platform` `scripts/om-publish.sh` (`OM_PUBLISH`; a dry run unless `PRECOMPUTE_PUBLISH_REALLY=1`; never a delete); the Item is then at
 `https://storage.oceanmetrics.io/gazetteer/stats/items/<dataset>_<variable>_<place-with-dashes>.json`.
-The daily workflow's `aws s3 sync` of `stats/` has no `--delete`, so it leaves these files alone.
+The daily workflow's publish of `stats/` never deletes, so it leaves these files alone.
 
 ## Then vs Now data (`gazetteer/rasters/`, `gazetteer/climatology/`, `gazetteer/series/`)
 
@@ -123,10 +123,12 @@ uv run catalog/build_then_now.py --src ~/data/noaa-onms/climate-dashboard-app/er
   --gazetteer catalog/gazetteer                       # [--codes FKNMS ...] [--steps rasters,climatology,series,stac]
 uvx --from rasterio --with rio-cogeo rio cogeo validate catalog/gazetteer/rasters/dhw_5km/CRW_SST/NMS:FKNMS/2024.tif
 rashid check catalog/gazetteer --data-scope local     # 0 errors
+P=../platform/scripts/om-publish.sh    # the one publisher: a dry run unless --really, never a delete
 for d in rasters climatology series; do
-  aws s3 sync catalog/gazetteer/$d/ s3://oceanmetrics.io-public/gazetteer/$d/ --exclude .gitignore
+  $P --really --exclude .gitignore catalog/gazetteer/$d gazetteer/$d
 done
-aws s3 cp catalog/gazetteer/catalog.json s3://oceanmetrics.io-public/gazetteer/catalog.json
+# the root catalog.json has a second publisher (oceanmetrics/places): add links to the PUBLISHED one, as
+# catalog/publish_places.sh does; never upload the local file over it
 ```
 
 No `--delete`: a rebuild overwrites in place. Archive folders without a gazetteer place are skipped
@@ -139,19 +141,18 @@ layout and are not converted yet.
 ## Publish
 
 ```bash
-catalog/publish_places.sh 1.2.0 -m "note"     # places: build, copy, add, bump, check, upload
-portolan push catalog/gazetteer s3://oceanmetrics.io-public/gazetteer --collection places
-portolan push catalog/gazetteer s3://oceanmetrics.io-public/gazetteer --collection erddap/dhw_5km
-portolan push catalog/gazetteer s3://oceanmetrics.io-public/gazetteer --collection erddap/jplMURSST41
-# or push everything, and push the catalog root files (catalog.json/README.md/AGENTS.md):
-portolan push catalog/gazetteer s3://oceanmetrics.io-public/gazetteer
+catalog/publish_places.sh 1.2.0 -m "note"            # places: build, copy, add, bump, check; the upload is a DRY RUN
+catalog/publish_places.sh 1.2.0 --upload-only --really   # the upload, through the one publisher
+P=../platform/scripts/om-publish.sh                    # any other collection folder, the same way (dry run unless --really)
+$P --really --exclude '.portolan/*' catalog/gazetteer/erddap/dhw_5km gazetteer/erddap/dhw_5km
 ```
 
 Or, the way CI does it (`.github/workflows/stats.yml`), which is also what to run by hand after a
 local precompute:
 
 ```bash
-aws s3 sync catalog/gazetteer/ s3://oceanmetrics.io-public/gazetteer/ --delete --exclude '.portolan/*'
+# per collection folder this checkout owns, never the root and never a delete (see the publish step of stats.yml)
+$P --really --exclude '.portolan/*' --exclude 'h3/*' catalog/gazetteer/<name> gazetteer/<name>
 ```
 
 Public base URL: `https://storage.oceanmetrics.io/gazetteer/`.
@@ -225,7 +226,7 @@ sudo ./svc.sh stop && sudo ./svc.sh uninstall && ./config.sh remove --token <tok
 Run by hand: prefer `gh workflow run stats -R oceanmetrics/erddap-places -f dataset=<id> -f publish=false`
 (blank `dataset` = every target). The runner's checkout under `actions-runner/_work/` is **not** a
 place to work in (it is wiped by the next run); for a manual precompute on the mini `git clone` the repo
-elsewhere and follow "Precomputed statistics" above, then the `aws s3 sync` commands from the workflow.
+elsewhere and follow "Precomputed statistics" above, then the publish commands from the workflow.
 
 #### Monthly obis-h3 refresh (`obis-h3.yml`)
 

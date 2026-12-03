@@ -11,7 +11,7 @@ import {
   readPrecomputed, resetPrecomputedIndex, shapeRows, sourceLabel, usePrecomputed, windowCovered, loadPrecomputed,
   parseProvenance, lobeAxes, capStart, type LobeAxes,
 } from './precomputed'
-import { GAZETTEER_BASE, GAZETTEER_FALLBACK } from './gazetteer'
+import { GAZETTEER_BASE } from './gazetteer'
 import { fmtDay } from './sentence'
 
 const FIX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '__fixtures__/stats')
@@ -22,8 +22,8 @@ const D = (s: string) => Date.parse(`${s}T00:00:00Z`)
 describe('names', () => {
   it('builds stats/<dataset>/<variable>/<place>.parquet and keeps the colon', () => {
     expect(precomputedPath('dhw_5km', 'CRW_SST', 'NMS:FKNMS')).toBe('stats/dhw_5km/CRW_SST/NMS:FKNMS.parquet')
-    expect(precomputedUrl('dhw_5km', 'CRW_SST', 'NMS:FKNMS'))      // the bucket: the storage host's 302 has no CORS
-      .toBe('https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/stats/dhw_5km/CRW_SST/NMS:FKNMS.parquet')
+    expect(precomputedUrl('dhw_5km', 'CRW_SST', 'NMS:FKNMS'))      // the storage host: CORS on the first hop since the R2 Worker
+      .toBe('https://storage.oceanmetrics.io/gazetteer/stats/dhw_5km/CRW_SST/NMS:FKNMS.parquet')
     expect(precomputedUrl('noaa_aoml_seascapes_8day', 'CLASS', 'NMS:HIHWNMS', 'https://x/g/'))
       .toBe('https://x/g/stats/noaa_aoml_seascapes_8day/CLASS/NMS:HIHWNMS.parquet')
   })
@@ -216,18 +216,42 @@ describe('rows from a Parquet file', () => {
 })
 
 describe('loadPrecomputed', () => {
-  it('reads a file over fetch, falls back from the bucket to the storage host', async () => {
+  it('reads a file over fetch from the storage host, once: there is no second host to fall back to', async () => {
+    const urls: string[] = []
+    const real = globalThis.fetch
+    globalThis.fetch = (async (u: any) => { urls.push(String(u)); return new Response(bytes('continuous.parquet')) }) as any
+    try {
+      const r = await loadPrecomputed(precomputedUrl('dhw_5km', 'CRW_SST', 'NMS:TEST'), 'continuous', { start: '2026-01-01', end: '2026-01-03' })
+      expect(r.rows).toHaveLength(3)
+      expect(urls).toEqual([`${GAZETTEER_BASE}stats/dhw_5km/CRW_SST/NMS:TEST.parquet`])
+    } finally { globalThis.fetch = real }
+  })
+
+  // regression (2026-12 S3 retirement): a stats URL written before the cutover (an old permalink, a provenance or Item
+  // href that names the bucket) is rebased to the storage host; the S3 host is never requested, in either spelling
+  it.each([
+    ['path-style',   'https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/stats/dhw_5km/CRW_SST/NMS:TEST.parquet'],
+    ['virtual-host', 'https://oceanmetrics.io-public.s3.amazonaws.com/gazetteer/stats/dhw_5km/CRW_SST/NMS:TEST.parquet'],
+  ])('rebases an old %s S3 URL to the storage host and never requests S3', async (_, old) => {
     const urls: string[] = []
     const real = globalThis.fetch
     globalThis.fetch = (async (u: any) => {
       urls.push(String(u))
-      return String(u).startsWith(GAZETTEER_FALLBACK) ? new Response('', { status: 503 }) : new Response(bytes('continuous.parquet'))
+      return /amazonaws/.test(String(u)) ? new Response('', { status: 403 }) : new Response(bytes('continuous.parquet'))
     }) as any
     try {
-      const r = await loadPrecomputed(precomputedUrl('dhw_5km', 'CRW_SST', 'NMS:TEST'), 'continuous', { start: '2026-01-01', end: '2026-01-03' })
+      const r = await loadPrecomputed(old, 'continuous', { start: '2026-01-01', end: '2026-01-03' })
       expect(r.rows).toHaveLength(3)
-      expect(urls).toHaveLength(2)
-      expect(urls[1]).toContain('storage.oceanmetrics.io')
+      expect(urls).toEqual(['https://storage.oceanmetrics.io/gazetteer/stats/dhw_5km/CRW_SST/NMS:TEST.parquet'])
+    } finally { globalThis.fetch = real }
+  })
+
+  it('a failed read names the storage URL and its status', async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = (async () => new Response('', { status: 503 })) as any
+    try {
+      await expect(loadPrecomputed(precomputedUrl('dhw_5km', 'CRW_SST', 'NMS:TEST'), 'continuous'))
+        .rejects.toThrow(/storage\.oceanmetrics\.io\/gazetteer\/stats\/dhw_5km\/CRW_SST\/NMS:TEST\.parquet: 503/)
     } finally { globalThis.fetch = real }
   })
 })

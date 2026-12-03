@@ -54,8 +54,8 @@ Rules for agents working in `app/` (Svelte 5 + Vite + TypeScript; see `README.md
 
 ## Gazetteer data contract (index + manifest + per-collection geometry)
 
-All under `https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/` (the bucket host: the
-storage host's 302 costs a redirect per range request). Code: `src/lib/gazetteer.ts` (it configures the npm client
+All under `https://storage.oceanmetrics.io/gazetteer/` (`GAZETTEER_BASE`, `src/lib/storage.ts`: the one
+file that names the storage host; the AWS S3 bucket is retired, and `src/lib/noS3.test.ts` fails when executed code names it). Code: `src/lib/gazetteer.ts` (it configures the npm client
 `@oceanmetrics/places`, with `indexColumns` = its `INDEX_COLUMNS`; no app vendors a copy of the client), the picker in
 `src/lib/PlacePicker.svelte` + `placePicker.ts`.
 
@@ -113,8 +113,8 @@ storage host's 302 costs a redirect per range request). Code: `src/lib/gazetteer
 
 ## Then-now data contract
 
-Under the gazetteer root (`https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/`,
-the bucket URL rather than the `storage.oceanmetrics.io` redirect, to save a 302 per range request);
+Under the gazetteer root (`https://storage.oceanmetrics.io/gazetteer/`; an old permalink's `data=` root on the
+retired S3 bucket is moved there by `toStorageUrl()`);
 `catalog.json` has child links to `rasters/`, `climatology/` and `series/` collections.
 
 - `rasters/<dataset>/<variable>/<place_id>/<year>.tif` — COG, EPSG:4326, float32, nodata NaN,

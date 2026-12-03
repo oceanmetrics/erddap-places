@@ -1,5 +1,11 @@
 # refresh the precomputed place statistics (catalog/gazetteer/stats/) and publish the whole gazetteer
-# to s3://oceanmetrics.io-public/gazetteer/ = https://storage.oceanmetrics.io/gazetteer/
+# to the bucket prefix gazetteer/ = https://storage.oceanmetrics.io/gazetteer/
+#
+# 2026-12 (S3 retirement): nothing here names a store or calls its CLI. What is published is read back through the
+# storage host (ci.ts fetch-items: the Worker's JSON folder listing), and every upload goes through the one publisher
+# of the bucket, oceanmetrics/platform scripts/om-publish.sh (checked out below, OM_PUBLISH): the stores OM_STORE
+# names, a dry run unless --really, and never a delete. The per-collection publish therefore no longer removes from
+# the store a file that left the checkout (the old sync did, with its delete option): a prune is a separate, reviewed step.
 #
 # OFF since 2026-10-24 (see `on:` below): every stats series is the one engine's.
 #
@@ -11,12 +17,12 @@
 # and the final sync of stats/ excludes the same (ci.ts sync-excludes). collection.json is still built here and lists
 # the engine's Items too. The other stats series (cmems_*, IMERG_monthly_global_precip, moda_npp_mo_glob,
 # noaa_aoml_seascapes_8day) are still computed here and keep publishing from here until the engine takes them. A
-# dispatch with sync_dry_run=true runs only the publish step, as `aws s3 sync --dryrun`, to show what it would write.
+# dispatch with sync_dry_run=true runs only the publish step, as the publisher's dry run, to show what it would write.
 #
 # runs on the self-hosted runner `macmini` (labels self-hosted, macOS, ARM64, macmini; see
-# catalog/README.md "Where it runs"; msens until 2026-10-12): node, python3, uv and the aws cli come
-# from Homebrew on the host, and the S3 sync uses the host's AWS profile (~/.aws). The repository holds no AWS secrets; if the
-# two secrets AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are ever added they take precedence.
+# catalog/README.md "Where it runs"; msens until 2026-10-12): node, python3, uv and rclone come
+# from Homebrew on the host, and the publisher reads the host's R2 rclone wrapper (~/.config/oceanmetrics/rclone-r2.sh).
+# The repository holds no secrets.
 name: stats
 
 on:
@@ -33,12 +39,12 @@ on:
         required: false
         default: ''
       publish:
-        description: 'sync to S3 when done'
+        description: 'publish when done'
         type: boolean
         required: false
         default: true
       sync_dry_run:
-        description: 'skip the precompute and run the publish step as aws s3 sync --dryrun (writes nothing)'
+        description: 'skip the precompute and run the publish step as a dry run of the publisher (writes nothing)'
         type: boolean
         required: false
         default: false
@@ -59,19 +65,31 @@ jobs:
     # timeout is only a backstop
     timeout-minutes: 1440
     env:
-      AWS_DEFAULT_REGION: us-east-1
+      # the one publisher of the bucket (checked out below), read by precompute/src/publish.ts and the publish step
+      OM_PUBLISH: ${{ github.workspace }}/om-platform/scripts/om-publish.sh
+      # which stores the publisher writes (both | r2 | s3): the repository variable, else the publisher's own default
+      OM_STORE: ${{ vars.OM_STORE }}
       # outside the checkout: actions/checkout cleans ignored files, and these rows make runs incremental
       PRECOMPUTE_CHUNKS: ${{ github.workspace }}/../precompute-chunks
       PRECOMPUTE_HOURS: 21
     steps:
       - uses: actions/checkout@v4
+      # oceanmetrics/platform at main, the one script (as obis-h3.yml does)
+      - uses: actions/checkout@v4
+        with:
+          repository: oceanmetrics/platform
+          path: om-platform
+          sparse-checkout: scripts/om-publish.sh
+          sparse-checkout-cone-mode: false
 
       # node comes from the host (Homebrew), no actions/setup-node
       - name: host tools
         run: |
           node --version
           python3 --version
-          aws --version
+          rclone version | head -1
+          test -x "$OM_PUBLISH" || { echo "::error::$OM_PUBLISH is missing"; exit 1; }
+          test -x "$HOME/.config/oceanmetrics/rclone-r2.sh" || { echo "::error::the R2 rclone wrapper is missing on the host"; exit 1; }
           free -g 2>/dev/null || vm_stat | head -5
       - run: npm ci
         working-directory: precompute
@@ -95,13 +113,15 @@ jobs:
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
 
-      # the published Items, so the collection.json uploaded after each item lists every item on S3, not
-      # only the ones this run has redone so far (the checkout holds just the committed ones)
+      # the published Items, so the collection.json uploaded after each item lists every published item, not
+      # only the ones this run has redone so far (the checkout holds just the committed ones). read through the
+      # storage host: the Worker's JSON listing of the one folder gazetteer/stats/items/, then each *.json
+      # (precompute/src/published.ts; no store CLI, no credentials)
       - name: fetch the published stats Items
+        working-directory: precompute
         run: |
-          aws s3 sync s3://oceanmetrics.io-public/gazetteer/stats/items/ catalog/gazetteer/stats/items/ \
-            --only-show-errors --exclude '*' --include '*.json'
-          ls catalog/gazetteer/stats/items | wc -l
+          npx tsx src/ci.ts fetch-items
+          ls ../catalog/gazetteer/stats/items | wc -l
 
       # the long pole: polite griddap requests (<=100k values each, <=2 concurrent per place, one place at
       # a time per server, servers side by side; a failing server rests 10 min to 2 h while the others go
@@ -119,8 +139,10 @@ jobs:
         working-directory: precompute
         shell: bash
         env:
-          # each finished (dataset, variable, place) is uploaded at once (precompute/src/publish.ts)
-          PRECOMPUTE_PUBLISH: ${{ (github.event_name == 'schedule' || inputs.publish) && 's3://oceanmetrics.io-public/gazetteer' || '' }}
+          # each finished (dataset, variable, place) is uploaded at once (precompute/src/publish.ts, through OM_PUBLISH):
+          # the bucket prefix, and REALLY=1 because the publisher is a dry run without it
+          PRECOMPUTE_PUBLISH: ${{ (github.event_name == 'schedule' || inputs.publish) && 'gazetteer' || '' }}
+          PRECOMPUTE_PUBLISH_REALLY: ${{ (github.event_name == 'schedule' || inputs.publish) && '1' || '' }}
           # the live progress log on the host, removed by the last step (precompute/heartbeat.sh)
           PROGRESS_LOG: ${{ github.workspace }}/../stats-progress.log
         # caffeinate: a run is up to PRECOMPUTE_HOURS long; macOS must not idle-sleep under it.
@@ -149,9 +171,9 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      # the Items fetched from S3 include those of requested places (NERRS:WEL) and of places since removed
+      # the published Items fetched above include those of requested places (NERRS:WEL) and of places since removed
       # (MRGID:8439, PSGID:939) that collection.json does not list; rashid fails PTL-LNK-002 on them (red every
-      # day since 2026-10-20). Drop them from the checkout only: S3 keeps them (the sync below has no --delete).
+      # day since 2026-10-20). Drop them from the checkout only: the store keeps them (the publisher never deletes).
       - name: drop fetched Items the collection does not list
         working-directory: precompute
         run: npx tsx src/ci.ts prune-unlisted
@@ -165,46 +187,39 @@ jobs:
           du -sh catalog/gazetteer/stats
 
       # .portolan/ is local bookkeeping and is never published
-      - name: publish to S3
+      - name: publish
         if: ${{ github.event_name == 'schedule' || inputs.publish || inputs.sync_dry_run }}
         env:
-          AWS_ACCESS_KEY_ID    : ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          SYNC_DRY_RUN         : ${{ inputs.sync_dry_run && '--dryrun' || '' }}
+          # the publisher's own default is a dry run; --really only when this is not a sync_dry_run dispatch
+          PUBLISH_MODE: ${{ inputs.sync_dry_run && '--dry-run' || '--really' }}
         run: |
-          # no secrets: fall back to the host's AWS profile (the mini's default profile)
-          if [ -z "$AWS_ACCESS_KEY_ID" ]; then
-            unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-          fi
-          aws sts get-caller-identity
-          # stats/ is synced WITHOUT --delete (an item that failed this week keeps last week's file) and without the
-          # engine's series, files and Items (since 2026-10-24; see the end of this step).
+          # stats/ is published without the engine's series, files and Items (since 2026-10-24; see the end of this
+          # step), and an item that failed this week keeps last week's file (the publisher never deletes).
           # rasters/, climatology/ and series/ (Then vs Now) are built on the Mac mini by
           # catalog/build_then_now.py and uploaded from there; their data files are not in git.
-          # the bucket now has a second publisher (oceanmetrics/places): sync per collection dir
-          # owned by THIS checkout, --delete scoped inside each, and never touch the root
+          # the bucket has a second publisher (oceanmetrics/places): publish per collection dir
+          # owned by THIS checkout, and never touch the root
           # catalog.json / versions.json here (they list the other publisher's collections too;
           # publish-time scripts maintain them)
           for d in catalog/gazetteer/*/; do
             name=$(basename "$d")
             case "$name" in stats|rasters|climatology|series) continue ;; esac
-            # h3/ is the place x H3 membership oceanmetrics/places builds from the published parquet: never --delete it
-            # the data files of these collections are committed (git main is their source of truth), so this sync
+            # h3/ is the place x H3 membership oceanmetrics/places builds from the published parquet: not this checkout's
+            # the data files of these collections are committed (git main is their source of truth), so this
             # republishes them as committed: a collection published from here must be committed before the next run
-            aws s3 sync $SYNC_DRY_RUN "$d" "s3://oceanmetrics.io-public/gazetteer/$name/" \
-              --delete --exclude '.portolan/*' --exclude 'h3/*'
+            "$OM_PUBLISH" "$PUBLISH_MODE" --exclude '.portolan/*' --exclude 'h3/*' "$d" "gazetteer/$name"
           done
           # 2026-10-24: an engine series (targets.ts ENGINE_SERIES; oceanmetrics/indicators requests.yml, daily at 09:30
           # UTC; ledger om/plans_todo/2026-10-22_om-restructure_gates.md, weeks 1 and 6) is never written, never deleted
-          # from here: its files and its Items (fetched from S3 above) are excluded, the patterns from publish.ts
-          # (ci.ts sync-excludes). The other stats series still publish from here, as before (no --delete), until the
+          # from here: its files and its Items (fetched above) are excluded, the patterns from publish.ts
+          # (ci.ts sync-excludes). The other stats series still publish from here, as before, until the
           # engine takes them. outage.json is this run's report (an artifact), not part of the catalog: never published
           excl=()
           while IFS= read -r p; do excl+=(--exclude "$p"); done < <(cd precompute && npx tsx src/ci.ts sync-excludes)
           [ ${#excl[@]} -gt 0 ] || { echo "error: no engine series to exclude (ci.ts sync-excludes printed nothing)" >&2; exit 1; }
-          echo "not synced from here (the engine's): ${excl[*]}"
-          aws s3 sync $SYNC_DRY_RUN catalog/gazetteer/stats/ s3://oceanmetrics.io-public/gazetteer/stats/ \
-            --exclude '.portolan/*' --exclude 'outage.json' "${excl[@]}"
+          echo "not published from here (the engine's): ${excl[*]}"
+          "$OM_PUBLISH" "$PUBLISH_MODE" --exclude '.portolan/*' --exclude 'outage.json' "${excl[@]}" \
+            catalog/gazetteer/stats gazetteer/stats
 
       # place ids contain ':' (MRGID:8439), which upload-artifact rejects in file names: ship a tarball
       - name: pack the statistics

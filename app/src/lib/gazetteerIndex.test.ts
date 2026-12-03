@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fileFetch } from './__fixtures__/fileFetch'
 import {
-  GAZETTEER_FALLBACK, INDEX_COLUMNS, PLACES_COLLECTION, buildIndex, bucketPmtiles, cachedPlace, collForHash, collectionAttribution, collectionParquet,
+  GAZETTEER_BASE, STORAGE_ORIGIN, INDEX_COLUMNS, PLACES_COLLECTION, buildIndex, bucketPmtiles, cachedPlace, collForHash, collectionAttribution, collectionParquet,
   configureGazetteer, fmtBytes, isPolygonal, loadIndex, loadLayers, placeGeometry, placeKey, placeLobes, polygonStatus, resolvePlace,
   rewriteLayers, PLACES_ATTRIBUTION, placesAttribution,
 } from './gazetteer'
@@ -33,14 +33,14 @@ beforeAll(() => {
 afterAll(() => configureGazetteer())
 
 describe('the layers manifest', () => {
-  it('has 22 layers whose pmtiles name the storage host, and loadLayers() rewrites each to the bucket', async () => {
+  it('has 22 layers whose pmtiles name the storage host, and loadLayers() rebuilds each from its slug on the storage host', async () => {
     const raw: Layer[] = MANIFEST.layers
     expect(raw).toHaveLength(22)
     expect(raw.every((l) => !!l.pmtiles?.startsWith('https://storage.oceanmetrics.io/gazetteer/'))).toBe(true)
     const layers = await loadLayers()
     expect(layers).toHaveLength(22)
     for (const l of layers) {
-      expect(l.pmtiles).toBe(`https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/${l.slug}/places.pmtiles`)
+      expect(l.pmtiles).toBe(`https://storage.oceanmetrics.io/gazetteer/${l.slug}/places.pmtiles`)
       expect(l.source_layer).toBe(l.slug)                  // slug == collection == PMTiles source-layer
       expect(l.collection).toBe(l.slug)
     }
@@ -53,8 +53,27 @@ describe('the layers manifest', () => {
     const out = rewriteLayers(raw)
     expect(raw[0].pmtiles).toContain('storage.oceanmetrics.io')
     expect(out[0].pmtiles).toBe(bucketPmtiles(raw[0].slug))
-    expect(GAZETTEER_FALLBACK).toBe('https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/')
-    expect(collectionParquet('mpa_inventory')).toBe(`${GAZETTEER_FALLBACK}mpa_inventory/places.parquet`)
+    expect(GAZETTEER_BASE).toBe('https://storage.oceanmetrics.io/gazetteer/')
+    expect(STORAGE_ORIGIN).toBe('https://storage.oceanmetrics.io')
+    expect(collectionParquet('mpa_inventory')).toBe(`${GAZETTEER_BASE}mpa_inventory/places.parquet`)
+  })
+
+  // regression (2026-12 S3 retirement): a manifest written before the cutover names the bucket (the committed fixture
+  // still carries `base_direct` on the virtual-host name, and layers.json rows named the path-style host). the app
+  // must keep drawing such rows, from the storage host, and must never hand the map an S3 URL
+  it('rewriteLayers() rebases rows of an old manifest that name S3 (path-style and virtual-host) to the storage host', () => {
+    expect(MANIFEST.base_direct).toMatch(/amazonaws\.com/)          // the old content this guards against is in the fixture
+    const raw: Layer[] = MANIFEST.layers
+    const old: Layer[] = [
+      { ...raw[0], pmtiles: `https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/${raw[0].slug}/places.pmtiles` },
+      { ...raw[1], pmtiles: `https://oceanmetrics.io-public.s3.amazonaws.com/gazetteer/${raw[1].slug}/places.pmtiles` },
+    ]
+    const out = rewriteLayers(old)
+    expect(out.map((l) => l.pmtiles)).toEqual([
+      `https://storage.oceanmetrics.io/gazetteer/${raw[0].slug}/places.pmtiles`,
+      `https://storage.oceanmetrics.io/gazetteer/${raw[1].slug}/places.pmtiles`,
+    ])
+    expect(JSON.stringify(out)).not.toMatch(/amazonaws/)
   })
 
   it('rewriteLayers() leaves out reference rasters (places client 0.3.0 kind: raster), keeps vector rows', () => {

@@ -3,7 +3,7 @@
 // publisher's WFS. offline with a mocked fetch; the live case at the bottom skips without the network (ERDDAP_OFFLINE=1).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  GAZETTEER_FALLBACK, configureGazetteer, featureUrl, geometryBbox, loadLayers, loadReferenceLayers, placeBbox, placeGeometry,
+  GAZETTEER_BASE, configureGazetteer, featureUrl, geometryBbox, loadLayers, loadReferenceLayers, placeBbox, placeGeometry,
   placeLobes, polygonStatus, referenceLayers, referenceName, rewriteLayers, sourceIdOf, type Place,
 } from './gazetteer'
 import { gridMask } from './gridMask'
@@ -182,7 +182,7 @@ describe('a reference place across the antimeridian', () => {
 // ---- live: the real Marine Regions WFS and the real manifest ----------------------------------------------------
 const online = async () => {
   if (process.env.ERDDAP_OFFLINE) return false
-  try { return (await fetch(`${GAZETTEER_FALLBACK}catalog.json`, { signal: AbortSignal.timeout(15_000) })).ok } catch { return false }
+  try { return (await fetch(`${GAZETTEER_BASE}catalog.json`, { signal: AbortSignal.timeout(15_000) })).ok } catch { return false }
 }
 
 describe('live: the Albanian EEZ (MRGID:5670) from Marine Regions', () => {
