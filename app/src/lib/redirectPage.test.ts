@@ -32,7 +32,7 @@ const HASH = '#place=NMS:FKNMS&dataset=erddap/dhw_5km&variable=CRW_SST'
 describe('decide: the template\'s one decision', () => {
   it('asks the codec about the hash and redirects after the default 5 s', () => {
     const d = decide({ search: '', hash: HASH }, cfg)
-    expect(d.url).toBe(`${I}#view=place&place=NMS:FKNMS&ind=erddap:dhw_5km:CRW_SST:mean`)
+    expect(d.url).toBe(`${I}#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST`)
     expect(d).toMatchObject({ redirect: true, reason: 'ok', exact: true, note: '', delayMs: 5000 })
     expect(d.message).toBe('This app moved to Ocean Metrics Indicators; taking you there…')
     expect(page.DEFAULT_DELAY_MS).toBe(5000)
@@ -40,7 +40,7 @@ describe('decide: the template\'s one decision', () => {
   it('?noredirect=1 keeps the page: same address shown, no navigation', () => {
     const d = decide({ search: '?noredirect=1', hash: HASH }, cfg)
     expect(d).toMatchObject({ redirect: false, reason: 'noredirect' })
-    expect(d.url).toBe(`${I}#view=place&place=NMS:FKNMS&ind=erddap:dhw_5km:CRW_SST:mean`)
+    expect(d.url).toBe(`${I}#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST`)
     expect(d.message).toContain('paused')
     // only the exact value 1 is the switch
     expect(decide({ search: '?noredirect=0', hash: HASH }, cfg).redirect).toBe(true)
