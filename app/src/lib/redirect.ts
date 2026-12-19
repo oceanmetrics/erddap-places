@@ -37,7 +37,7 @@ export const STAT_MAP: Readonly<Record<string, string>> = {
   mean_wt: 'mean', mean: 'mean_unw', min: 'min', max: 'max', p10: 'p10', p90: 'p90', sd: 'sd',
 }
 
-export const NOTE_WINDOW   = 'the window is not carried; the Map opens on a month (the month of "to" when it is past, else the latest), the Place view shows the full record'
+export const NOTE_WINDOW   = 'your date range is not carried over: the Map opens on the month it ended in (the latest month if that one is not over), and the Place view shows the full record'
 export const NOTE_THEN_NOW = 'Then vs Now opens as the Map\'s compare mode, by month: the day of the year (md) is read as its month'
 export const NOTE_LATEST   = 'Now is the layer\'s latest month, not the month of md'
 export const NOTE_RANGE    = 'a Then of more than 12 years is the mean of its first 12 (the Map averages at most 12 periods)'

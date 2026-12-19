@@ -61,7 +61,7 @@ describe('redirectFor: Statistics -> the Indicators Map (grid layer), the Place 
     expect(Object.keys(STAT_MAP).sort()).toEqual(['max', 'mean', 'mean_wt', 'min', 'p10', 'p90', 'sd'])
   })
   it('a window (from or to) is not carried whole and says so (exact: false)', () => {
-    expect(NOTE_WINDOW).toContain('the window is not carried')
+    expect(NOTE_WINDOW).toContain('your date range is not carried over')
     expect(redirectFor('#place=NMS:FKNMS&from=2026-05-28', undefined, NOW).exact).toBe(false)
     expect(redirectFor('#place=NMS:FKNMS&from=2026-05-28', undefined, NOW).url).toBe(mapOf('NMS:FKNMS', 'dhw_5km', 'CRW_SST'))
   })
