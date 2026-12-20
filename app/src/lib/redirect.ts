@@ -1,13 +1,13 @@
-// the redirect map of the freeze (2026-10-22): an erddap-places hash -> the Ocean Metrics Indicators
+// the redirect map of the freeze (2026-10-22): an erddap-places hash -> the Ocean Metrics Dashboards
 // URL that shows the same thing. Active since 2026-10-24 (the redirect page, static/redirect/redirect.js, shared with
 // obis-hex and bundled to dist/redirect/codec.js, calls it). The table and the reason for each rule: ../../docs/redirects.md.
 //
 //   Statistics   #place=NMS:FKNMS&dataset=erddap/dhw_5km&variable=CRW_SST&stat=mean_wt&from=…&to=2026-10-20
-//     -> https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS
+//     -> https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS
 //        &grain=month&layer=grid:dhw_5km:CRW_SST&t=2026-10      (the Map with the grid cut to the place; `t` only for a past month of `to`)
 //     `alt` is the Place view (all indicators for the place)
 //   Then vs Now  #lens=then-now&place=NMS:FKNMS&variable=CRW_SST&md=08-05&then=1985-2005&now=2024&swipe=0.35
-//     -> https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&place=NMS:FKNMS&grain=month
+//     -> https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&place=NMS:FKNMS&grain=month
 //        &layer=grid:dhw_5km:CRW_SST&pal=spectral_r&t=2024-08&t2=1985-2005&swipe=0.35
 //     the Map's compare mode (build week 2): `t` is Now's month, `t2` Then (a period or a year range, averaged per cell),
 //     `swipe` the handle, `anom=1` the difference; not exact (a month, not a day of the year)
@@ -31,7 +31,7 @@ export interface Redirect {
   alt?: string
 }
 
-/** the statistics the app writes (`stat=`) -> the statistic of an Indicators id. `mean_wt` is the area-weighted
+/** the statistics the app writes (`stat=`) -> the statistic of a Dashboards metric id. `mean_wt` is the area-weighted
  * mean, the record of Ocean Metrics (`mean`); the app's plain `mean` is the unweighted one (`mean_unw`). */
 export const STAT_MAP: Readonly<Record<string, string>> = {
   mean_wt: 'mean', mean: 'mean_unw', min: 'min', max: 'max', p10: 'p10', p90: 'p90', sd: 'sd',
@@ -42,7 +42,7 @@ export const NOTE_THEN_NOW = 'Then vs Now opens as the Map\'s compare mode, by m
 export const NOTE_LATEST   = 'Now is the layer\'s latest month, not the month of md'
 export const NOTE_RANGE    = 'a Then of more than 12 years is the mean of its first 12 (the Map averages at most 12 periods)'
 export const NOTE_ANOM     = 'the difference reads Then minus Now (the Map\'s t2 - t), the sign of Now minus Then reversed'
-export const NOTE_NO_PLACE = 'this link names no place; Indicators opens on its matrix'
+export const NOTE_NO_PLACE = 'this link names no place; Dashboards opens on its matrix'
 
 /** the dataset and variable of the app's opening view (App.svelte, state.ts DEFAULTS) */
 const DEFAULT_DATASET  = 'dhw_5km'
@@ -64,7 +64,7 @@ function compareUrl(origin: string, s: ThenNowState): { url: string; notes: stri
   if (r && r[1] - r[0] + 1 > 12) notes.push(NOTE_RANGE)
   if (s.anom) { parts.push('anom=1'); notes.push(NOTE_ANOM) }
   else if (Math.round(s.swipe * 1000) !== 500) parts.push('swipe=' + Math.round(s.swipe * 1000) / 1000)
-  return { url: `${base(origin)}/indicators/#${parts.join('&')}`, notes }
+  return { url: `${base(origin)}/dashboards/#${parts.join('&')}`, notes }
 }
 
 /** the key/value pairs of a hash (with or without its `#`); a bare query string is read as the hash */
@@ -74,7 +74,7 @@ function params(hash: string): URLSearchParams {
   return new URLSearchParams(i < 0 ? h.replace(/^\?/, '') : h.slice(i + 1))
 }
 
-/** encodeURIComponent with the readable `:` and `|` kept, as Indicators writes its hashes */
+/** encodeURIComponent with the readable `:` and `|` kept, as Dashboards writes its hashes */
 const enc = (s: string) => encodeURIComponent(s).replace(/%3A/gi, ':').replace(/%7C/gi, '|')
 
 const base = (origin: string) => String(origin || OM_ORIGIN).replace(/\/+$/, '')
@@ -87,7 +87,7 @@ function mapUrl(origin: string, place: string, dataset: string, variable: string
   const parts = ['view=map', 'ind=' + indId(dataset, variable, stat), 'pi=' + enc(place), 'place=' + enc(place), 'grain=month',
     `layer=grid:${enc(datasetId(dataset))}:${enc(variable)}`]
   if (t) parts.push('t=' + t)
-  return `${base(origin)}/indicators/#${parts.join('&')}`
+  return `${base(origin)}/dashboards/#${parts.join('&')}`
 }
 
 /** `to` (YYYY-MM-DD) -> its YYYY-MM when that month is before the month of `now`, else '' (the Map's latest step; it takes no day) */
@@ -98,19 +98,19 @@ export function pastMonth(to: string | null, now: Date): string {
   return +m[1] * 12 + (+m[2] - 1) < cur ? `${m[1]}-${m[2]}` : ''
 }
 
-/** the Place view of Indicators for a place (and, when given, its collection and an indicator) */
+/** the Place view of Dashboards for a place (and, when given, its collection and an indicator) */
 function placeUrl(origin: string, place: string, coll: string, ind: string): string {
   const parts = ['view=place', 'place=' + enc(place)]
   if (coll) parts.push('coll=' + enc(coll))
   if (ind) parts.push('ind=' + ind)
-  return `${base(origin)}/indicators/#${parts.join('&')}`
+  return `${base(origin)}/dashboards/#${parts.join('&')}`
 }
 
 const indId = (dataset: string, variable: string, stat: string) => `erddap:${enc(datasetId(dataset))}:${enc(variable)}:${enc(stat)}`
 
 /**
  * Where an erddap-places hash lives in Ocean Metrics. Never throws: an empty or unknown hash gives the
- * Indicators matrix. A Statistics link lands on the Map (grid layer cut to the place; `alt` is the Place view). In Statistics the keys that carry no data (`show`, `hide`, `data`, `lens`, `mode`) are dropped
+ * Dashboards matrix. A Statistics link lands on the Map (grid layer cut to the place; `alt` is the Place view). In Statistics the keys that carry no data (`show`, `hide`, `data`, `lens`, `mode`) are dropped
  * without a note; Then vs Now's `md`, `then`, `now`, `swipe`, `anom` and `pal` become the Map's `t`, `t2`, `swipe`,
  * `anom` and `pal` (its `data` and pane keys are dropped).
  */
@@ -124,7 +124,7 @@ export function redirectFor(hash: string, origin: string = OM_ORIGIN, now: Date 
   if (lens === 'then-now') {
     if (!place) {
       notes.push(NOTE_THEN_NOW, NOTE_NO_PLACE)
-      return { url: `${base(origin)}/indicators/`, exact: false, note: notes.join('; ') }
+      return { url: `${base(origin)}/dashboards/`, exact: false, note: notes.join('; ') }
     }
     // the state as Then vs Now reads it: a missing or malformed key takes its default (md 08-05, then 1985-2005, now latest)
     const s = decodeThenNow('#' + p.toString())
@@ -132,7 +132,7 @@ export function redirectFor(hash: string, origin: string = OM_ORIGIN, now: Date 
     return { url: c.url, exact: false, note: c.notes.join('; ') }
   }
 
-  if (!place) return { url: `${base(origin)}/indicators/`, exact: false, note: NOTE_NO_PLACE }
+  if (!place) return { url: `${base(origin)}/dashboards/`, exact: false, note: NOTE_NO_PLACE }
 
   const dataset  = (p.get('dataset') ?? '').trim() || DEFAULT_DATASET
   const variable = (p.get('variable') ?? '').trim() || DEFAULT_VARIABLE

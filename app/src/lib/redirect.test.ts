@@ -3,7 +3,7 @@ import { pastMonth, NOTE_ANOM, NOTE_LATEST, NOTE_NO_PLACE, NOTE_RANGE, NOTE_THEN
 import { decodeHash, encodeHash } from './permalink'
 import { lensHash } from './view'
 
-const I = 'https://oceanmetrics.io/indicators/'
+const I = 'https://oceanmetrics.io/dashboards/'
 
 // a Statistics link lands on the Map (the grid layer cut to the place); `alt` is the Place view
 const NOW = new Date('2026-12-19T12:00:00Z')
@@ -12,7 +12,7 @@ const mapOf = (place: string, ds: string, v: string, stat = 'mean', t = '') =>
 const placeOf = (place: string, ds: string, v: string, stat = 'mean', coll = '') =>
   `${I}#view=place&place=${place}${coll ? '&coll=' + coll : ''}&ind=erddap:${ds}:${v}:${stat}`
 
-describe('redirectFor: Statistics -> the Indicators Map (grid layer), the Place view as alt', () => {
+describe('redirectFor: Statistics -> the Dashboards Map (grid layer), the Place view as alt', () => {
   it('maps place, dataset and variable to view=map&ind=&pi=&place=&grain=month&layer=grid:<dataset>:<variable>', () => {
     expect(redirectFor('#place=NMS:FKNMS&dataset=erddap/dhw_5km&variable=CRW_SST', undefined, NOW)).toEqual({
       url: mapOf('NMS:FKNMS', 'dhw_5km', 'CRW_SST'), exact: true, alt: placeOf('NMS:FKNMS', 'dhw_5km', 'CRW_SST'),
@@ -21,7 +21,7 @@ describe('redirectFor: Statistics -> the Indicators Map (grid layer), the Place 
   it('LEG-01 regression: the legacy Statistics link of the audit lands on the Map, with t from a past "to"', () => {
     const r = redirectFor('#place=NMS:FKNMS&dataset=erddap/dhw_5km&variable=CRW_SST&from=2026-11-18&to=2026-12-17', undefined, NOW)
     // 2026-12 is the current month in NOW: no t, the Map opens on the latest step
-    expect(r.url).toBe('https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST')
+    expect(r.url).toBe('https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST')
     expect(r.alt).toBe(placeOf('NMS:FKNMS', 'dhw_5km', 'CRW_SST'))
     expect(r.exact).toBe(false)
     expect(r.url).not.toContain('view=place')
@@ -121,7 +121,7 @@ describe('redirectFor: Then vs Now -> the Map\'s compare link (build week 2: t, 
     expect(redirectFor('#lens=then-now&place=NMS:CINMS').url).toBe(`${M}&place=NMS:CINMS&grain=month&layer=grid:dhw_5km:CRW_SST&pal=spectral_r&t2=1985-2005`)
     expect(redirectFor('#lens=then-now&place=NMS:CINMS&md=02-30&then=nope&now=2019').url).toContain('&t=2019-08&t2=1985-2005')
   })
-  it('opens the Indicators matrix when no place is named, with both notes', () => {
+  it('opens the Dashboards matrix when no place is named, with both notes', () => {
     expect(redirectFor('#lens=then-now&md=08-05')).toEqual({ url: I, exact: false, note: `${NOTE_THEN_NOW}; ${NOTE_NO_PLACE}` })
   })
   it('the link is a pure function of the hash', () => {
@@ -131,7 +131,7 @@ describe('redirectFor: Then vs Now -> the Map\'s compare link (build week 2: t, 
 })
 
 describe('redirectFor: no place, origin, odd input', () => {
-  it('Statistics without a place -> the Indicators matrix', () => {
+  it('Statistics without a place -> the Dashboards matrix', () => {
     expect(redirectFor('#dataset=erddap/dhw_5km&variable=CRW_SST')).toEqual({ url: I, exact: false, note: NOTE_NO_PLACE })
   })
   it('an empty, missing or hash-less input is the matrix and never throws', () => {
@@ -140,8 +140,8 @@ describe('redirectFor: no place, origin, odd input', () => {
   })
   it('honours another origin (a preview), with or without a trailing slash', () => {
     expect(redirectFor('#place=NMS:FKNMS', 'http://localhost:5181').url)
-      .toBe('http://localhost:5181/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST')
-    expect(redirectFor('', 'https://example.org/').url).toBe('https://example.org/indicators/')
+      .toBe('http://localhost:5181/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST')
+    expect(redirectFor('', 'https://example.org/').url).toBe('https://example.org/dashboards/')
     expect(OM_ORIGIN).toBe('https://oceanmetrics.io')
   })
   it('reads a whole URL as well as a hash', () => {

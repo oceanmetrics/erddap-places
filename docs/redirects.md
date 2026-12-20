@@ -1,15 +1,15 @@
-# Redirect map: erddap-places -> Ocean Metrics Indicators
+# Redirect map: erddap-places -> Ocean Metrics Dashboards
 
 Written 2026-10-22 (app 0.3.11, the freeze). **Active** since 2026-10-24 (the redirect page, below). erddap-places is
-frozen (bug fixes only); its statistics are in Ocean Metrics Indicators and this address redirects there. The freeze
-banner's link, "Open this view in Indicators ↗", shows the same target.
+frozen (bug fixes only); its statistics are in Ocean Metrics Dashboards and this address redirects there. The freeze
+banner's link, "Open this view in Dashboards ↗", shows the same target.
 
 The map is one pure function, `redirectFor(hash, origin = 'https://oceanmetrics.io')` in
 `app/src/lib/redirect.ts`, tested in `redirect.test.ts` (one test per rule below). It returns
 `{ url, exact, note? }`: `exact` is true when the target shows what the old link showed, and `note` says what it
-does not carry. It never throws; an empty or unknown hash gives the Indicators matrix.
+does not carry. It never throws; an empty or unknown hash gives the Dashboards matrix.
 
-The target of Statistics is the Indicators **Map** with the grid layer cut to the place (the legacy page showed that map),
+The target of Statistics is the Dashboards **Map** with the grid layer cut to the place (the legacy page showed that map),
 `#view=map&ind=<indicator>&pi=<id>&place=<id>&grain=month&layer=grid:<dataset>:<variable>[&t=<YYYY-MM>]`
 (`indicators/viewer/src/lib/hash.ts`). The Place view, `#view=place&place=<id>&coll=<collection>&ind=<indicator>`, is the
 secondary target: `redirectFor` returns it as `alt` ("all indicators for this place"; the shipped template does not draw
@@ -20,12 +20,12 @@ collection id without its `erddap/` prefix.
 ## Statistics (no `lens`, or `lens=stats`)
 
 Old: `#place=NMS:FKNMS&dataset=erddap/dhw_5km&variable=CRW_SST&stat=mean_wt&from=2026-09-21&to=2026-10-20`
-New: `https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST`
+New: `https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST`
 (`exact: false`: the window; before 2026-12-19 this was `#view=place&place=NMS:FKNMS&ind=erddap:dhw_5km:CRW_SST:mean`, a page with no map)
 
 | old key | new | rule |
 |---|---|---|
-| `place` | `pi=<id>&place=<id>` | carried (selected and shown); `:` kept, a space or slash percent-encoded. No place: `/indicators/` (the matrix), `exact: false`, note "this link names no place; Indicators opens on its matrix" |
+| `place` | `pi=<id>&place=<id>` | carried (selected and shown); `:` kept, a space or slash percent-encoded. No place: `/dashboards/` (the matrix), `exact: false`, note "this link names no place; Dashboards opens on its matrix" |
 | `coll` | `coll=<collection>` (in `alt`, the Place view only) | carried when given (a place id that exists in two collections) |
 | `dataset` | `ind=erddap:<id>:…`, `layer=grid:<id>:<variable>`, `grain=month` | `erddap/` prefix removed; absent -> `dhw_5km` (the app's opening dataset) |
 | `variable` | `ind=erddap:<dataset>:<variable>:…` | carried; absent -> `CRW_SST` |
@@ -36,20 +36,20 @@ New: `https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:me
 
 ## Then vs Now (`lens=then-now`, or the old `mode=then-now`)
 
-Since 2026-10-23 (build week 2: Then vs Now is the Indicators Map's compare mode, two slices of one layer) the rule names
+Since 2026-10-23 (build week 2: Then vs Now is the Dashboards Map's compare mode, two slices of one layer) the rule names
 the Map's compare link instead of the Place view.
 
 Old: `#lens=then-now&place=NMS:FKNMS&variable=CRW_SST&md=08-05&then=2003-2012&now=2024&swipe=0.35&anom=0`
-New: `https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST&pal=spectral_r&t=2024-08&t2=2003-2012&swipe=0.35`,
+New: `https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST&pal=spectral_r&t=2024-08&t2=2003-2012&swipe=0.35`,
 `exact: false`, note "Then vs Now opens as the Map's compare mode, by month: the day of the year (md) is read as its month"
 
-The keys are written in the order Indicators' `serializeHash` writes them (`indicators/viewer/src/lib/hash.ts`), so the
+The keys are written in the order Dashboards' `serializeHash` writes them (`indicators/viewer/src/lib/hash.ts`), so the
 link is the Map's own permalink. A missing or malformed key takes Then vs Now's default (`decodeThenNow`: `md` 08-05,
 `then` 1985-2005, `now` latest, `swipe` 0.5, `pal` spectral).
 
 | old key | new | rule |
 |---|---|---|
-| `place` | `place=<id>` | carried (the Map selects it); no place: `/indicators/`, and the note also says "this link names no place; Indicators opens on its matrix" |
+| `place` | `place=<id>` | carried (the Map selects it); no place: `/dashboards/`, and the note also says "this link names no place; Dashboards opens on its matrix" |
 | `variable` | `ind=erddap:dhw_5km:<variable>:mean`, `layer=grid:dhw_5km:<variable>` | carried; absent -> `CRW_SST`. The dataset is always `dhw_5km` (the only dataset with rasters) |
 | `now`, `md` | `t=<year>-<MM of md>`, `grain=month` | Now's month; `now=latest` leaves `t` out (the layer's latest month), note "Now is the layer's latest month, not the month of md" |
 | `then` | `t2=<y0-y1>` | a baseline or a custom range: the Map's year-range Then, the mean per cell of that range's months at the month of `t`; more than 12 years adds the note "a Then of more than 12 years is the mean of its first 12 (the Map averages at most 12 periods)" |
@@ -79,7 +79,7 @@ from anywhere**.
 The deployed page is `https://oceanmetrics.io/erddap-places/redirect/redirect.html`. `decide(location, config)` in
 `redirect.js` is pure and tested (`src/lib/redirectPage.test.ts`): it strips the page's own `noredirect` switch, hands the
 rest of `?query#hash` to `redirectFor`, and answers `{ redirect, reason, url, exact, note, stay, delayMs, message }`. The
-page shows "This app moved to Ocean Metrics Indicators; taking you there…", the computed link, the note when `exact` is
+page shows "This app moved to Ocean Metrics Dashboards; taking you there…", the computed link, the note when `exact` is
 false, and a "Stay here" link for 5 s, then `location.replace(url)`. A codec that throws or answers a non-http(s) address
 leaves the page in place (or goes to `config.home` when set). `?noredirect=1` on the page shows the same address and does
 not navigate. The "Stay here" link is the app with its own link and `?noredirect=1`, so it does not forward again.
@@ -99,8 +99,8 @@ Activation was one line in
 <script>if(!/[?&]noredirect=1/.test(location.search))location.replace('./redirect/redirect.html'+location.search+location.hash)</script>
 ```
 
-Every old link then lands on the template, which carries it to Ocean Metrics Indicators after the 5 s notice. To check
+Every old link then lands on the template, which carries it to Ocean Metrics Dashboards after the 5 s notice. To check
 before the go, open `https://oceanmetrics.io/erddap-places/redirect/redirect.html?noredirect=1#<old hash>`: it shows the
 address it would open and does not navigate. The freeze banner's `FREEZE_TEXT` and
 `FREEZE_ABOUT` are then dropped with the banner (the page replaces it). Preconditions are build week 2's: the parity
-checklist passes and Indicators answers every example above. To undo: remove the line and redeploy.
+checklist passes and Dashboards answers every example above. To undo: remove the line and redeploy.

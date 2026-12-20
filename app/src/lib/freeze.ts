@@ -1,14 +1,14 @@
-// the freeze banner (2026-10-22): erddap-places moves to Ocean Metrics Indicators. The words, the
+// the freeze banner (2026-10-22): erddap-places moves to Ocean Metrics Dashboards. The words, the
 // session dismissal and the link live here so they are tested; Shell.svelte only draws them.
 // Nothing here redirects: the map is src/lib/redirect.ts, used by the redirect page.
 
 /** sessionStorage key: set once the banner is closed, so it stays closed for the session */
 export const FREEZE_KEY = 'om-freeze-dismissed'
 
-export const FREEZE_TEXT = 'ERDDAP Places is frozen. Its statistics are now in Ocean Metrics Indicators, and this address redirects to the Map view there.'
-export const FREEZE_LINK = 'Open this view in Indicators ↗'
+export const FREEZE_TEXT = 'ERDDAP Places is frozen. Its statistics are now in Ocean Metrics Dashboards, and this address redirects to the Map view there.'
+export const FREEZE_LINK = 'Open this view in Dashboards ↗'
 /** the freeze paragraph of the About modal */
-export const FREEZE_ABOUT = 'Frozen since 2026-10-22: erddap-places is moving to Ocean Metrics Indicators (https://oceanmetrics.io/indicators/); bug fixes only.'
+export const FREEZE_ABOUT = 'Frozen since 2026-10-22: erddap-places is moving to Ocean Metrics Dashboards (https://oceanmetrics.io/dashboards/); bug fixes only.'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
