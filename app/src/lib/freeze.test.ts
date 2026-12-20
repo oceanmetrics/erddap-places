@@ -23,8 +23,8 @@ describe('the freeze banner', () => {
     expect(() => dismissFreeze(broken)).not.toThrow()
   })
   it('says when, in the words of the plan', () => {
-    expect(FREEZE_TEXT).toBe('ERDDAP Places is frozen. Its statistics move to Ocean Metrics Indicators in build week 2 (2026-11-06 to 11-12), when this address redirects.')
-    expect(FREEZE_LINK).toBe('Open this view in Indicators ↗')
+    expect(FREEZE_TEXT).toBe('ERDDAP Places is frozen. Its statistics are now in Ocean Metrics Dashboards, and this address redirects to the Map view there.')
+    expect(FREEZE_LINK).toBe('Open this view in Dashboards ↗')
     expect(FREEZE_ABOUT).toContain('Frozen since 2026-10-22')
   })
 })

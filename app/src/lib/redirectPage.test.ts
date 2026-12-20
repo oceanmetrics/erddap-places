@@ -26,21 +26,21 @@ const page = await import(pathToFileURL(join(DIR, 'redirect.js')).href) as {
 const { decide } = page
 const CONFIG = JSON.parse(readFileSync(join(DIR, 'config.json'), 'utf8')) as Omit<Config, 'codec'>
 const cfg: Config = { ...CONFIG, codec: (link) => redirectFor(link) }
-const I = 'https://oceanmetrics.io/indicators/'
+const I = 'https://oceanmetrics.io/dashboards/'
 const HASH = '#place=NMS:FKNMS&dataset=erddap/dhw_5km&variable=CRW_SST'
 
 describe('decide: the template\'s one decision', () => {
   it('asks the codec about the hash and redirects after the default 5 s', () => {
     const d = decide({ search: '', hash: HASH }, cfg)
-    expect(d.url).toBe(`${I}#view=place&place=NMS:FKNMS&ind=erddap:dhw_5km:CRW_SST:mean`)
+    expect(d.url).toBe(`${I}#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST`)
     expect(d).toMatchObject({ redirect: true, reason: 'ok', exact: true, note: '', delayMs: 5000 })
-    expect(d.message).toBe('This app moved to Ocean Metrics Indicators; taking you there…')
+    expect(d.message).toBe('This app moved to Ocean Metrics Dashboards; taking you there…')
     expect(page.DEFAULT_DELAY_MS).toBe(5000)
   })
   it('?noredirect=1 keeps the page: same address shown, no navigation', () => {
     const d = decide({ search: '?noredirect=1', hash: HASH }, cfg)
     expect(d).toMatchObject({ redirect: false, reason: 'noredirect' })
-    expect(d.url).toBe(`${I}#view=place&place=NMS:FKNMS&ind=erddap:dhw_5km:CRW_SST:mean`)
+    expect(d.url).toBe(`${I}#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=NMS:FKNMS&place=NMS:FKNMS&grain=month&layer=grid:dhw_5km:CRW_SST`)
     expect(d.message).toContain('paused')
     // only the exact value 1 is the switch
     expect(decide({ search: '?noredirect=0', hash: HASH }, cfg).redirect).toBe(true)
@@ -62,7 +62,7 @@ describe('decide: the template\'s one decision', () => {
   it('carries the codec\'s inexact flag and note', () => {
     const d = decide({ search: '', hash: '#place=NMS:FKNMS&from=2000&to=2010' }, cfg)
     expect(d.exact).toBe(false)
-    expect(d.note).toContain('window')
+    expect(d.note).toContain('your date range is not carried over')
   })
   it('a codec that throws or gives no http(s) address leaves the page in place (or goes to config.home)', () => {
     const boom: Config = { ...cfg, codec: () => { throw new Error('x') }, home: undefined }
@@ -88,7 +88,7 @@ describe('the template files', () => {
   const js = readFileSync(join(DIR, 'redirect.js'), 'utf8')
 
   it('config.json names the app, the target and the codec', () => {
-    expect(CONFIG).toMatchObject({ app: 'ERDDAP Places', target: 'Ocean Metrics Indicators', codec: './codec.js' })
+    expect(CONFIG).toMatchObject({ app: 'ERDDAP Places', target: 'Ocean Metrics Dashboards', codec: './codec.js' })
   })
   it('every element id the script writes exists in the page, and the page loads the script', () => {
     for (const id of new Set([...js.matchAll(/\$\('([a-z]+)'\)/g)].map((m) => m[1]))) expect(html, id).toContain(`id="${id}"`)

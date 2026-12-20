@@ -1,7 +1,7 @@
 {
   "app": "ERDDAP Places",
-  "target": "Ocean Metrics Indicators",
+  "target": "Ocean Metrics Dashboards",
   "codec": "./codec.js",
   "stay": "../",
-  "home": "https://oceanmetrics.io/indicators/"
+  "home": "https://oceanmetrics.io/dashboards/"
 }
